@@ -1,6 +1,10 @@
 // Pool MySQL simulado en memoria compartido por las suites de seguridad.
 import { hashPassword, legacyHashPassword } from "../../lib/access-control.mjs";
 
+/**
+ * Simula el pool de MySQL en memoria para probar el servidor sin una base real.
+ * Incluye un usuario por perfil y uno con hash SHA-256 antiguo para probar la migración a scrypt.
+ */
 export function createInMemoryPool() {
   const db = {
     usuarios: [
@@ -31,6 +35,10 @@ export function createInMemoryPool() {
   };
   let nextIds = { usuarios: 7, sesiones: 1, vuelos: 2, incidencias: 2, recursos: 2, reportes: 2, solicitudes_operativas: 1, acciones_rol: 1, bitacora: 2 };
 
+  /**
+   * Responde a las consultas SQL que usa el servidor reconociéndolas por su texto.
+   * Solo cubre las consultas necesarias para las pruebas de seguridad.
+   */
   async function query(sql, params = []) {
     const q = sql.replace(/\s+/g, " ").trim();
 

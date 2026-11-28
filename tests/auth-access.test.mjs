@@ -6,6 +6,7 @@ import { createRequestHandler } from "../server-mysql.mjs";
 import { createInMemoryPool } from "./helpers/memory-pool.mjs";
 import { hashPassword, hashSessionToken, legacyHashPassword } from "../lib/access-control.mjs";
 
+/** Petición a la API con la cookie de sesión indicada; devuelve estado, cabeceras y cuerpo. */
 async function apiFetch(baseUrl, path, { method = "GET", cookie = "", body } = {}) {
   const headers = {};
   if (cookie) headers.Cookie = cookie;
@@ -21,12 +22,14 @@ async function apiFetch(baseUrl, path, { method = "GET", cookie = "", body } = {
   return { status: res.status, headers: res.headers, setCookieHeader, cookie: nextCookie, body: parsed };
 }
 
+/** Inicia sesión con un usuario de prueba y devuelve su cookie de sesión. */
 async function loginAs(baseUrl, dni, password = "AeroControl1!") {
   const res = await apiFetch(baseUrl, "/api/auth/login", { method: "POST", body: { dni, password } });
   assert.equal(res.status, 200, `Expected 200 login for ${dni}, got ${res.status}`);
   return res;
 }
 
+// Sin sesión, las rutas protegidas responden 401 y /api/auth/me devuelve user: null.
 test("Point 6 Auth & Access Control: unauthenticated routes return 401 and public /me returns null", async t => {
   const pool = createInMemoryPool();
   const server = createServer(createRequestHandler(pool));
@@ -55,6 +58,7 @@ test("Point 6 Auth & Access Control: unauthenticated routes return 401 and publi
   }
 });
 
+// El auto-registro siempre crea un Operador, aunque el cliente pida otro rol o un área privilegiada.
 test("Point 6 Privilege Escalation: self-registration forces Operador and blocks privileged areas", async t => {
   const pool = createInMemoryPool();
   const server = createServer(createRequestHandler(pool));
@@ -221,6 +225,7 @@ test("Point 6 Authentication Hardening: persistent hashed sessions, legacy migra
   assert.equal(pool.db.bitacora[0].accion, "LOGIN_BLOQUEADO");
 });
 
+// Matriz de permisos: cada perfil recibe 403 en lo que no le corresponde y no puede suplantar otro rol.
 test("Point 6 RBAC Matrix & Self-Profile Guard: enforces 403 across roles and prevents spoofing", async t => {
   const pool = createInMemoryPool();
   const server = createServer(createRequestHandler(pool));

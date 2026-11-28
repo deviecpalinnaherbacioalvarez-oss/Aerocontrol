@@ -1,3 +1,8 @@
+/*
+ * Hoja de estilos de AeroControl Ops.
+ * Paleta base del sistema como variables CSS. Todos los componentes usan estas variables,
+ * así un cambio de color se hace en un solo lugar. Más abajo se redefinen para el estilo actual.
+ */
 :root {
   --primary: #570026;
   --secondary: #9d174d;
@@ -14,8 +19,10 @@
   --shadow: 0 16px 38px rgba(15, 23, 42, .08);
 }
 
+/* El ancho de cada elemento incluye su borde y relleno, lo que simplifica las grillas. */
 * { box-sizing: border-box; }
 
+/* Tipografía y colores generales de la página. */
 body {
   margin: 0;
   font-family: Arial, Helvetica, sans-serif;
@@ -37,12 +44,17 @@ button:focus-visible {
   box-shadow: 0 0 0 4px rgba(2, 132, 199, 0.3) !important;
 }
 
+/*
+ * === Estructura principal ===
+ * Grilla de dos columnas: barra lateral fija a la izquierda y contenido a la derecha.
+ */
 .app {
   min-height: 100vh;
   display: grid;
   grid-template-columns: 270px minmax(0, 1fr);
 }
 
+/* Barra lateral con el logo, el menú de vistas, la tarjeta del usuario y el cierre de sesión. */
 aside {
   background: linear-gradient(180deg, var(--primary), #3b071f);
   color: #fff;
@@ -55,6 +67,7 @@ aside {
   height: 100vh;
 }
 
+/* Logo y nombre del sistema en la parte superior de la barra lateral. */
 .brand {
   text-align: center;
   padding: 10px 8px 18px;
@@ -72,6 +85,7 @@ aside {
   padding: 5px;
 }
 
+/* La imagen del logo se ajusta a su contenedor sin deformarse. */
 .logo img {
   width: 100%;
   height: 100%;
@@ -95,12 +109,14 @@ aside {
   letter-spacing: .16em;
 }
 
+/* Menú de vistas. Los botones que el perfil no puede usar se ocultan desde app.js (applyPermissions). */
 nav {
   display: grid;
   gap: 7px;
 }
 
 nav button,
+/* Botón de cierre de sesión. */
 .logout {
   border: 0;
   width: 100%;
@@ -124,11 +140,13 @@ nav button.active,
   color: #fff;
 }
 
+/* Resalta la vista que está abierta en este momento. */
 nav button.active {
   background: var(--secondary);
   box-shadow: inset 3px 0 0 #f9a8d4;
 }
 
+/* Tarjeta con el avatar, el nombre y el rol del usuario en sesión. */
 .user-card {
   margin-top: auto;
   border-top: 1px solid rgba(255,255,255,.14);
@@ -137,12 +155,14 @@ nav button.active {
   gap: 12px;
 }
 
+/* Fila con el avatar y el nombre del usuario. */
 .user {
   display: flex;
   align-items: center;
   gap: 10px;
 }
 
+/* Círculo con las iniciales del usuario. */
 .avatar {
   width: 36px;
   height: 36px;
@@ -165,12 +185,17 @@ nav button.active {
   margin-top: 2px;
 }
 
+/* Área de contenido: cabecera con búsqueda y reloj, y debajo la vista activa. */
 main {
   min-width: 0;
   display: flex;
   flex-direction: column;
 }
 
+/*
+ * === Cabecera ===
+ * Título de la vista, búsqueda global de vuelos, estado del sistema y campana de incidencias.
+ */
 header {
   height: 68px;
   background: #fff;
@@ -197,12 +222,14 @@ header {
   color: var(--muted);
 }
 
+/* Grupo derecho de la cabecera: búsqueda, estado del sistema, reloj y campana. */
 .header-actions {
   display: flex;
   align-items: center;
   gap: 14px;
 }
 
+/* Buscador global de vuelos (por código, ruta, hora, puerta o estado). */
 .header-search {
   display: flex;
   align-items: stretch;
@@ -226,6 +253,7 @@ header {
   padding-inline: 16px;
 }
 
+/* Indicador "Sistema activo" con un punto verde. */
 .system-state {
   display: inline-flex;
   gap: 8px;
@@ -240,6 +268,7 @@ header {
   white-space: nowrap;
 }
 
+/* Punto verde que indica que el sistema está en línea. */
 .dot {
   width: 9px;
   height: 9px;
@@ -248,6 +277,7 @@ header {
   box-shadow: 0 0 0 4px rgba(21,128,61,.12);
 }
 
+/* Campana de incidencias; el número muestra cuántas siguen abiertas. */
 .bell {
   position: relative;
   border: 0;
@@ -274,6 +304,7 @@ header {
   border: 2px solid #fff;
 }
 
+/* Contenedor de las vistas, con su margen interior. */
 .content {
   padding: 26px;
   display: grid;
@@ -288,6 +319,10 @@ header {
   display: none;
 }
 
+/*
+ * === Panel de control ===
+ * Grilla de tarjetas KPI: llegadas, salidas, retraso promedio e incidencias.
+ */
 .metrics {
   display: grid;
   grid-template-columns: repeat(4, minmax(170px, 1fr));
@@ -295,6 +330,7 @@ header {
 }
 
 .card,
+/* Panel blanco con borde y sombra; agrupa el contenido de cada sección. */
 .panel {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -302,6 +338,7 @@ header {
   box-shadow: var(--shadow);
 }
 
+/* Tarjeta KPI individual con icono, valor y tendencia. */
 .card {
   padding: 18px;
   display: grid;
@@ -316,6 +353,7 @@ header {
   gap: 12px;
 }
 
+/* Icono de las tarjetas KPI (imágenes de llegadas, salidas, retrasos e incidencias). */
 .icon {
   width: 42px;
   height: 42px;
@@ -361,6 +399,7 @@ header {
   object-fit: contain;
 }
 
+/* Texto de tendencia bajo cada KPI. */
 .trend {
   font-size: 12px;
   color: var(--green);
@@ -381,6 +420,7 @@ header {
   line-height: 1;
 }
 
+/* Grillas reutilizables: main (2:1), two (1:1) y three (tres columnas). */
 .grid {
   display: grid;
   gap: 20px;
@@ -402,6 +442,7 @@ header {
   overflow: hidden;
 }
 
+/* Cabecera de panel: título a la izquierda y acciones o badge a la derecha. */
 .panel-head {
   padding: 18px 20px;
   border-bottom: 1px solid var(--line);
@@ -416,10 +457,15 @@ header {
   font-size: 17px;
 }
 
+/* Relleno interior del contenido de cada panel. */
 .panel-body {
   padding: 20px;
 }
 
+/*
+ * === Componentes comunes ===
+ * Botón base. Las variantes primary, secondary, small y danger se definen más abajo.
+ */
 .btn {
   border: 0;
   border-radius: 8px;
@@ -435,12 +481,14 @@ header {
 .btn.small { padding: 7px 10px; font-size: 12px; }
 .btn:disabled { opacity: .58; cursor: not-allowed; }
 
+/* Tablas de vuelos: ancho completo y celdas con separador inferior. */
 table {
   width: 100%;
   border-collapse: collapse;
   font-size: 14px;
 }
 
+/* Celdas con relleno cómodo y alineadas a la izquierda. */
 th, td {
   padding: 13px 16px;
   border-bottom: 1px solid var(--line);
@@ -455,10 +503,15 @@ th {
   text-transform: uppercase;
 }
 
+/* Resalta la fila bajo el puntero para facilitar la lectura. */
 tr:hover td {
   background: #f8fafc;
 }
 
+/*
+ * Etiquetas de estado. Usan el semáforo de colores (ok, warn, bad, info, neutral)
+ * y siempre incluyen texto, así el estado no se comunica solo con el color (WCAG 1.4.1).
+ */
 .badge {
   display: inline-flex;
   align-items: center;
@@ -475,11 +528,13 @@ tr:hover td {
 .info { background: #dbeafe; color: var(--blue); }
 .neutral { background: #f1f5f9; color: #475569; }
 
+/* Lista vertical con espacio uniforme entre elementos. */
 .stack {
   display: grid;
   gap: 14px;
 }
 
+/* Tarjeta de aviso usada en listas: incidencias, programación, recursos, usuarios y reportes. */
 .alert {
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -496,6 +551,10 @@ tr:hover td {
   font-size: 14px;
 }
 
+/*
+ * === Reportes ===
+ * Cabecera de cada reporte: título, tipo y botones Editar/Eliminar.
+ */
 .report-card-head {
   display: flex;
   align-items: center;
@@ -507,6 +566,7 @@ tr:hover td {
   flex: 1;
 }
 
+/* Fondo oscuro del editor de reportes (diálogo modal). */
 .report-edit-backdrop {
   position: fixed;
   inset: 0;
@@ -518,6 +578,7 @@ tr:hover td {
   backdrop-filter: blur(3px);
 }
 
+/* Caja del editor de reportes, centrada y con ancho máximo. */
 .report-edit-panel {
   width: min(760px, 96vw);
   border: 1px solid var(--line);
@@ -548,6 +609,7 @@ tr:hover td {
   padding: 20px;
 }
 
+/* Tipo de reporte y fecha lado a lado. */
 .report-edit-grid {
   display: grid;
   grid-template-columns: 1fr 180px;
@@ -579,6 +641,7 @@ tr:hover td {
   resize: vertical;
 }
 
+/* Recuadro que indica la fuente automática de los datos del reporte. */
 .report-source-box {
   border: 1px dashed #cbd5e1;
   border-radius: 8px;
@@ -588,10 +651,15 @@ tr:hover td {
   font-size: 13px;
 }
 
+/*
+ * === Comunicación torre-avión ===
+ * Modal con el resumen del vuelo y la conversación entre torre y piloto.
+ */
 .comms-panel {
   width: min(860px, 96vw);
 }
 
+/* Resumen del vuelo en la comunicación: estado, salida, llegada y puerta. */
 .comms-summary {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -620,6 +688,7 @@ tr:hover td {
   font-size: 16px;
 }
 
+/* Conversación entre torre y avión. */
 .comms-thread {
   display: grid;
   gap: 10px;
@@ -637,6 +706,7 @@ tr:hover td {
   font-size: 14px;
 }
 
+/* Mensaje de la torre alineado a un lado y respuesta del avión al otro, con colores distintos. */
 .comms-bubble.tower {
   justify-self: start;
   background: #eef2ff;
@@ -651,6 +721,7 @@ tr:hover td {
   border: 1px solid #bbf7d0;
 }
 
+/* En pantallas angostas los formularios y resúmenes pasan a una sola columna. */
 @media (max-width: 760px) {
   .report-edit-grid,
   .comms-summary { grid-template-columns: 1fr; }
@@ -663,11 +734,16 @@ tr:hover td {
   line-height: 1.45;
 }
 
+/*
+ * === Capacidad de terminal ===
+ * Barras horizontales con el porcentaje de ocupación de cada zona.
+ */
 .capacity {
   display: grid;
   gap: 16px;
 }
 
+/* Fila de capacidad: nombre de la zona, porcentaje y barra. */
 .bar-row {
   display: grid;
   gap: 7px;
@@ -681,6 +757,7 @@ tr:hover td {
   font-weight: 800;
 }
 
+/* Fondo de la barra; el ancho del relleno se fija desde app.js con data-dyn-style. */
 .bar {
   height: 9px;
   border-radius: 999px;
@@ -696,6 +773,7 @@ tr:hover td {
   transition: width .3s;
 }
 
+/* Tarjeta de clima del panel de control. */
 .weather {
   background: linear-gradient(135deg, var(--primary), #7f1d4b);
   color: #fff;
@@ -717,6 +795,13 @@ tr:hover td {
   z-index: 1;
 }
 
+/*
+ * === Radar anterior ===
+ * Estilos del radar decorativo de versiones anteriores (.radar, .blip, .airport-map,
+ * .plane-track, etc.). index.html ya no los usa: el radar actual está en
+ * torre_control_simulador.html con sus propios estilos (surface-radar.css).
+ * Se pueden eliminar en una próxima limpieza.
+ */
 .radar {
   min-height: 360px;
   display: grid;
@@ -741,6 +826,7 @@ tr:hover td {
   box-shadow: inset 0 0 28px rgba(34,211,238,.18), 0 0 32px rgba(34,211,238,.14);
 }
 
+/* Barrido del radar: un sector que gira 360° cada 4 segundos (animación sweep). */
 .radar-screen:before {
   content: "";
   position: absolute;
@@ -765,6 +851,7 @@ tr:hover td {
   box-shadow: 0 0 18px #67e8f9;
 }
 
+/* Punto de aeronave en el radar, con su código al lado y un pulso de brillo. */
 .blip {
   position: absolute;
   width: 11px;
@@ -793,11 +880,16 @@ tr:hover td {
 .b5 { left: 49%; top: 78%; animation-delay: 1.25s; }
 
 @keyframes sweep { to { transform: rotate(360deg); } }
+/* Pulso de los puntos del radar: crecen y se iluminan de forma cíclica. */
 @keyframes pulse {
   0%, 100% { opacity: .55; transform: scale(.85); }
   50% { opacity: 1; transform: scale(1.2); }
 }
 
+/*
+ * === Control de tráfico ===
+ * Distribución de la vista de tráfico: radar a la izquierda y listas a la derecha.
+ */
 .traffic-board {
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) minmax(320px, .7fr);
@@ -809,6 +901,7 @@ tr:hover td {
   gap: 18px;
 }
 
+/* Marco del iframe del radar de superficie (simulador de torre). */
 .tower-sim-frame-wrap {
   border-radius: 6px;
   overflow: hidden;
@@ -816,6 +909,7 @@ tr:hover td {
   background: #172923;
 }
 
+/* Alto inicial del iframe; app.js lo ajusta con el alto real que informa el radar. */
 .tower-sim-frame {
   display: block;
   width: 100%;
@@ -831,11 +925,13 @@ tr:hover td {
   margin-top: 14px;
 }
 
+/* En pantallas angostas el radar necesita más alto y las estadísticas van en una columna. */
 @media (max-width: 900px) {
   .tower-sim-frame { height: 1250px; }
   .traffic-live-grid { grid-template-columns: 1fr; }
 }
 
+/* Mapa decorativo del radar anterior (sin uso en index.html). */
 .airport-map {
   min-height: 520px;
   border-radius: 12px;
@@ -905,6 +1001,7 @@ tr:hover td {
   font-weight: 900;
 }
 
+/* Zona de posiciones de estacionamiento del mapa anterior. */
 .stand-zone {
   position: absolute;
   right: 26px;
@@ -933,6 +1030,7 @@ tr:hover td {
   font-weight: 900;
 }
 
+/* Recuadro "cámara de torre" del mapa anterior. */
 .tower-camera {
   position: absolute;
   left: 24px;
@@ -958,6 +1056,7 @@ tr:hover td {
   margin-top: 5px;
 }
 
+/* Avión del mapa anterior; posición y rumbo llegan en las variables --x, --y y --angle. */
 .plane-track {
   position: absolute;
   z-index: 4;
@@ -996,10 +1095,12 @@ tr:hover td {
   white-space: nowrap;
 }
 
+/* Pequeño desplazamiento de vaivén que simula el rodaje. */
 @keyframes taxi {
   to { margin-left: 18px; margin-top: -8px; }
 }
 
+/* Contadores de la versión anterior de la vista de tráfico (sin uso actual en index.html). */
 .traffic-stats {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -1026,12 +1127,17 @@ tr:hover td {
   font-size: 22px;
 }
 
+/*
+ * === Formularios ===
+ * Grilla de dos columnas para los formularios de registro y perfil.
+ */
 .form {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
 
+/* Etiquetas en bloque con el texto encima del campo, para que cada campo tenga su nombre visible. */
 label {
   display: grid;
   gap: 7px;
@@ -1042,6 +1148,7 @@ label {
 
 input,
 select,
+/* Áreas de texto con alto mínimo y redimensionables solo en vertical. */
 textarea {
   width: 100%;
   border: 1px solid #cbd5e1;
@@ -1055,6 +1162,7 @@ textarea {
 textarea { min-height: 96px; resize: vertical; }
 .wide { grid-column: 1 / -1; }
 
+/* Fila de botones al pie de los formularios. */
 .actions {
   display: flex;
   justify-content: flex-end;
@@ -1062,6 +1170,11 @@ textarea { min-height: 96px; resize: vertical; }
   margin-top: 16px;
 }
 
+/*
+ * === Notificaciones ===
+ * Mensaje flotante en la esquina inferior. Su texto se anuncia a los lectores de pantalla
+ * porque el elemento tiene role=status/alert y aria-live (ver showToast en app.js).
+ */
 .toast {
   position: fixed;
   right: 22px;
@@ -1080,11 +1193,16 @@ textarea { min-height: 96px; resize: vertical; }
   font-size: 14px;
 }
 
+/* Estado visible del toast; app.js agrega y quita esta clase. */
 .toast.show {
   transform: translateY(0);
   opacity: 1;
 }
 
+/*
+ * === Modal de registro de vuelos ===
+ * Fondo oscuro que cubre la página mientras el modal está abierto.
+ */
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -1097,6 +1215,7 @@ textarea { min-height: 96px; resize: vertical; }
 
 .modal-backdrop.show { display: grid; }
 
+/* Caja del modal de registro de vuelos. */
 .modal {
   width: min(760px, 100%);
   background: #fff;
@@ -1105,6 +1224,7 @@ textarea { min-height: 96px; resize: vertical; }
   overflow: hidden;
 }
 
+/* Cabecera del modal con el título y el botón de cierre. */
 .modal-head {
   padding: 18px 20px;
   display: flex;
@@ -1116,6 +1236,7 @@ textarea { min-height: 96px; resize: vertical; }
 .modal-head h3 { margin: 0; }
 .modal .panel-body { box-shadow: none; }
 
+/* Modal de registro de vuelo con estilo de buscador de aerolínea. */
 .flight-booking-modal {
   width: min(980px, 100%);
   border-radius: 10px;
@@ -1134,6 +1255,7 @@ textarea { min-height: 96px; resize: vertical; }
   letter-spacing: 0;
 }
 
+/* Pestaña superior del modal ("Operación programada"), con estilo de píldora. */
 .flight-mode-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -1142,6 +1264,7 @@ textarea { min-height: 96px; resize: vertical; }
   gap: 10px;
 }
 
+/* Pestaña con forma de píldora del modal de vuelos. */
 .flight-pill {
   border: 1px solid #b8bdd1;
   border-radius: 999px;
@@ -1158,6 +1281,7 @@ textarea { min-height: 96px; resize: vertical; }
   color: #4054db;
 }
 
+/* Botón para cerrar el modal de registro de vuelos. */
 .flight-close {
   border: 1px solid #e11d48;
   background: #fff;
@@ -1174,11 +1298,13 @@ textarea { min-height: 96px; resize: vertical; }
   padding: 12px 24px 26px;
 }
 
+/* Tarjeta que agrupa los campos de ruta y de datos del vuelo. */
 .flight-search-card {
   display: grid;
   gap: 20px;
 }
 
+/* Campos de origen y destino con el botón para intercambiarlos. */
 .route-box {
   position: relative;
   display: grid;
@@ -1225,6 +1351,7 @@ textarea { min-height: 96px; resize: vertical; }
   color: #8b8b8b;
 }
 
+/* Botón circular que intercambia origen y destino. */
 .swap-route {
   position: absolute;
   left: 50%;
@@ -1242,12 +1369,14 @@ textarea { min-height: 96px; resize: vertical; }
   cursor: pointer;
 }
 
+/* Grilla de los campos de fecha, hora, código, puerta y estado. */
 .flight-form-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 18px 10px;
 }
 
+/* Campo del formulario de vuelo con su etiqueta encima. */
 .flight-field {
   min-height: 70px;
   border: 1px solid #575757;
@@ -1268,6 +1397,10 @@ textarea { min-height: 96px; resize: vertical; }
   margin-top: 22px;
 }
 
+/*
+ * === Solicitudes pendientes ===
+ * Panel de llegadas y salidas que esperan autorización del Administrador o de la Torre.
+ */
 .incoming-panel {
   border: 1px solid #bfdbfe;
   border-radius: 12px;
@@ -1278,6 +1411,7 @@ textarea { min-height: 96px; resize: vertical; }
 
 .incoming-panel.hidden { display: none; }
 
+/* Cabecera del panel de solicitudes con el contador de pendientes. */
 .incoming-head {
   display: flex;
   align-items: center;
@@ -1298,6 +1432,7 @@ textarea { min-height: 96px; resize: vertical; }
   padding: 14px 16px;
 }
 
+/* Tarjeta de cada solicitud con sus botones Autorizar y Rechazar. */
 .incoming-card {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -1324,6 +1459,7 @@ textarea { min-height: 96px; resize: vertical; }
   line-height: 1.45;
 }
 
+/* Botones Autorizar y Rechazar de cada solicitud. */
 .incoming-actions {
   display: flex;
   gap: 8px;
@@ -1331,20 +1467,27 @@ textarea { min-height: 96px; resize: vertical; }
   justify-content: flex-end;
 }
 
+/* En móvil las acciones de cada solicitud bajan debajo del texto. */
 @media (max-width: 760px) {
   .incoming-card { grid-template-columns: 1fr; }
   .incoming-actions { justify-content: flex-start; }
 }
+/*
+ * === Ficha del vuelo ===
+ * Las filas de vuelos se pueden pulsar para abrir la ficha detallada.
+ */
 tr[data-flight-detail] {
   cursor: pointer;
   transition: background .18s ease, box-shadow .18s ease;
 }
 
+/* Indica con el cursor y el color que la fila abre la ficha del vuelo. */
 tr[data-flight-detail]:hover {
   background: #f8fafc;
   box-shadow: inset 4px 0 0 var(--brand);
 }
 
+/* Fondo del modal de la ficha del vuelo. */
 .flight-detail-backdrop {
   position: fixed;
   inset: 0;
@@ -1356,6 +1499,7 @@ tr[data-flight-detail]:hover {
 
 .flight-detail-backdrop.show { display: flex; }
 
+/* Panel lateral con la ficha del vuelo. */
 .flight-detail-card {
   width: min(430px, 100%);
   height: 100%;
@@ -1366,11 +1510,13 @@ tr[data-flight-detail]:hover {
   animation: detailIn .22s ease;
 }
 
+/* Entrada suave de la ficha: se desliza desde la derecha mientras gana opacidad. */
 @keyframes detailIn {
   from { transform: translateX(18px); opacity: .7; }
   to { transform: translateX(0); opacity: 1; }
 }
 
+/* Cabecera de la ficha con la foto del avión, el código y la ruta. */
 .flight-detail-hero {
   position: relative;
   min-height: 190px;
@@ -1412,6 +1558,7 @@ tr[data-flight-detail]:hover {
   opacity: .9;
 }
 
+/* Botón × para cerrar la ficha del vuelo. */
 .detail-close {
   border: 0;
   width: 34px;
@@ -1423,6 +1570,7 @@ tr[data-flight-detail]:hover {
   cursor: pointer;
 }
 
+/* Origen y destino con sus códigos IATA y el avión en medio. */
 .flight-route-display {
   position: relative;
   z-index: 1;
@@ -1447,6 +1595,7 @@ tr[data-flight-detail]:hover {
   opacity: .9;
 }
 
+/* Ícono de avión entre el origen y el destino. */
 .route-plane {
   width: 48px;
   height: 48px;
@@ -1459,6 +1608,7 @@ tr[data-flight-detail]:hover {
   font-weight: 900;
 }
 
+/* Horas programada, actual y estimada. */
 .flight-times {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -1488,6 +1638,7 @@ tr[data-flight-detail]:hover {
   font-size: 18px;
 }
 
+/* Barra de progreso del vuelo con la distancia estimada. */
 .flight-progress {
   padding: 12px 16px 16px;
   background: #fff;
@@ -1519,6 +1670,7 @@ tr[data-flight-detail]:hover {
   font-weight: 800;
 }
 
+/* Secciones de la ficha: aeronave, velocidad y altitud, y fuente de datos. */
 .detail-section {
   margin: 12px;
   border: 1px solid #cbd5e1;
@@ -1542,12 +1694,14 @@ tr[data-flight-detail]:hover {
 .detail-section-title.green { background: #16856f; }
 .detail-section-title.slate { background: #334155; }
 
+/* Grilla de datos de la ficha en dos columnas. */
 .detail-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   border-top: 1px solid #e2e8f0;
 }
 
+/* Celda de dato de la ficha: nombre arriba y valor abajo. */
 .detail-cell {
   min-height: 58px;
   padding: 11px 12px;
@@ -1573,6 +1727,7 @@ tr[data-flight-detail]:hover {
   line-height: 1.25;
 }
 
+/* Nota aclaratoria al pie de la ficha. */
 .detail-note {
   padding: 11px 13px;
   color: #475569;
@@ -1580,6 +1735,7 @@ tr[data-flight-detail]:hover {
   line-height: 1.45;
 }
 
+/* En móvil la ficha usa una sola columna. */
 @media (max-width: 760px) {
   .flight-booking-modal .modal-head { display: grid; gap: 16px; }
   .flight-mode-tabs { justify-content: flex-start; }
@@ -1588,6 +1744,7 @@ tr[data-flight-detail]:hover {
   .swap-route { top: 50%; }
 }
 
+/* Botón de cierre genérico. */
 .close {
   border: 0;
   background: #f1f5f9;
@@ -1598,6 +1755,10 @@ tr[data-flight-detail]:hover {
   font-size: 18px;
 }
 
+/*
+ * === Pantalla de acceso ===
+ * Ocupa toda la ventana mientras no hay sesión iniciada.
+ */
 .auth-screen {
   min-height: 100vh;
   padding: 28px;
@@ -1609,6 +1770,7 @@ tr[data-flight-detail]:hover {
     linear-gradient(135deg, #fff7fb, #f8fafc 52%, #eef7fb);
 }
 
+/* Contenedor centrado de la pantalla de acceso (presentación + formulario). */
 .auth-wrap {
   width: min(1060px, 100%);
   display: grid;
@@ -1618,6 +1780,7 @@ tr[data-flight-detail]:hover {
 }
 
 .auth-hero,
+/* Tarjeta blanca que contiene las pestañas y los formularios de acceso. */
 .auth-card {
   background: rgba(255,255,255,.88);
   border: 1px solid rgba(226,232,240,.9);
@@ -1626,6 +1789,7 @@ tr[data-flight-detail]:hover {
   backdrop-filter: blur(12px);
 }
 
+/* Panel de presentación del sistema a la izquierda del formulario. */
 .auth-hero {
   padding: 30px;
   display: grid;
@@ -1646,6 +1810,7 @@ tr[data-flight-detail]:hover {
   background: radial-gradient(circle, rgba(87,0,38,.18), transparent 68%);
 }
 
+/* Logo grande de la pantalla de acceso. */
 .auth-mark {
   width: 92px;
   height: 92px;
@@ -1678,6 +1843,7 @@ tr[data-flight-detail]:hover {
   font-size: 15px;
 }
 
+/* Etiquetas con las tecnologías del sistema (frontend, API, MySQL). */
 .auth-chips {
   display: flex;
   flex-wrap: wrap;
@@ -1698,6 +1864,7 @@ tr[data-flight-detail]:hover {
   padding: 24px;
 }
 
+/* Pestañas Iniciar sesión / Registrarse (con role="tablist" en el HTML). */
 .auth-tabs {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1705,6 +1872,10 @@ tr[data-flight-detail]:hover {
   margin-bottom: 18px;
 }
 
+/*
+ * Accesibilidad: borde transparente para que el foco y el estado activo no muevan el contenido,
+ * y texto oscuro (#1e293b) con contraste suficiente sobre el fondo claro.
+ */
 .auth-tabs button {
   border: 2px solid transparent;
   border-radius: 8px;
@@ -1728,6 +1899,7 @@ tr[data-flight-detail]:hover {
   border-color: #3b071f;
 }
 
+/* Formularios de acceso y registro. */
 .auth-form {
   display: grid;
   gap: 14px;
@@ -1739,6 +1911,7 @@ tr[data-flight-detail]:hover {
   color: #0f172a;
 }
 
+/* Texto de ayuda del formulario con contraste reforzado. */
 .auth-form .hint {
   margin: -6px 0 4px;
   color: #1e293b;
@@ -1747,6 +1920,7 @@ tr[data-flight-detail]:hover {
   font-weight: 600;
 }
 
+/* Etiquetas con texto oscuro y negrita para que se lean con claridad (contraste WCAG AA). */
 .auth-form label {
   display: grid;
   gap: 6px;
@@ -1756,6 +1930,7 @@ tr[data-flight-detail]:hover {
 }
 
 .auth-form input,
+/* Selectores del registro con el mismo estilo que los campos de texto. */
 .auth-form select {
   border: 1.5px solid #64748b;
   border-radius: 8px;
@@ -1765,6 +1940,7 @@ tr[data-flight-detail]:hover {
   background: #ffffff;
 }
 
+/* Texto de ejemplo más oscuro que el gris por defecto, para que se lea mejor. */
 .auth-form input::placeholder {
   color: #475569;
 }
@@ -1774,6 +1950,7 @@ tr[data-flight-detail]:hover {
   margin-top: 4px;
 }
 
+/* Campo de contraseña con el botón Mostrar/Ocultar dentro del mismo recuadro. */
 .password-control {
   position: relative;
   display: block;
@@ -1783,6 +1960,7 @@ tr[data-flight-detail]:hover {
   padding-right: 78px;
 }
 
+/* Botón Mostrar/Ocultar contraseña; su aria-label cambia desde app.js. */
 .password-visibility {
   position: absolute;
   right: 6px;
@@ -1798,6 +1976,7 @@ tr[data-flight-detail]:hover {
   cursor: pointer;
 }
 
+/* Aviso del límite de intentos debajo del formulario de inicio de sesión. */
 .security-note {
   border-left: 3px solid var(--accent);
   padding: 8px 10px;
@@ -1807,12 +1986,14 @@ tr[data-flight-detail]:hover {
   line-height: 1.45;
 }
 
+/* Estado de error o bloqueo: el aviso se pinta en rojo con la cuenta regresiva. */
 .security-note.error {
   border-left-color: var(--red);
   background: #fef2f2;
   color: var(--red);
 }
 
+/* Lista de requisitos de la contraseña que se actualiza mientras se escribe. */
 .password-policy {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1825,6 +2006,7 @@ tr[data-flight-detail]:hover {
   background: #f8fafc;
 }
 
+/* Cada requisito empieza gris y pasa a verde (clase valid) cuando se cumple. */
 .password-policy li {
   color: var(--muted);
   font-size: 12px;
@@ -1835,6 +2017,10 @@ tr[data-flight-detail]:hover {
 .password-policy li.valid { color: var(--green); }
 .password-policy li.valid::before { content: "✓"; }
 
+/*
+ * === Administración de usuarios ===
+ * Fila con el nombre del usuario, su estado y sus acciones.
+ */
 .user-state-row {
   display: flex;
   align-items: center;
@@ -1843,6 +2029,7 @@ tr[data-flight-detail]:hover {
   flex-wrap: wrap;
 }
 
+/* Interruptor Enable para habilitar o deshabilitar cuentas (observación de la T2). */
 .account-toggle {
   display: inline-flex;
   grid-template-columns: none;
@@ -1858,6 +2045,7 @@ tr[data-flight-detail]:hover {
   pointer-events: none;
 }
 
+/* Riel del interruptor; el input real queda oculto visualmente pero sigue siendo accesible. */
 .toggle-track {
   width: 42px;
   height: 24px;
@@ -1867,6 +2055,7 @@ tr[data-flight-detail]:hover {
   transition: background .2s ease;
 }
 
+/* Perilla del interruptor: se desplaza a la derecha cuando la cuenta está habilitada. */
 .toggle-track::after {
   content: "";
   display: block;
@@ -1884,22 +2073,26 @@ tr[data-flight-detail]:hover {
 .account-toggle input:disabled + .toggle-track { opacity: .55; cursor: not-allowed; }
 
 
+/* Panel de usuarios dentro de la vista Perfil. */
 .user-admin-panel {
   grid-column: 1 / -1;
 }
 
+/* Distribución de la vista Perfil: resumen del usuario y formulario de edición. */
 .profile-grid {
   display: grid;
   grid-template-columns: minmax(240px, .7fr) minmax(0, 1.3fr);
   gap: 20px;
 }
 
+/* Resumen del perfil: avatar, nombre, rol y área. */
 .profile-summary {
   display: grid;
   gap: 12px;
   align-content: start;
 }
 
+/* Avatar grande con las iniciales en la vista Perfil. */
 .profile-avatar {
   width: 76px;
   height: 76px;
@@ -1912,6 +2105,7 @@ tr[data-flight-detail]:hover {
   font-weight: 900;
 }
 
+/* En pantallas medianas el perfil y los formularios pasan a una columna. */
 @media (max-width: 1100px) {
   .auth-wrap,
   
@@ -1936,6 +2130,10 @@ tr[data-flight-detail]:hover {
   .form { grid-template-columns: 1fr; }
 }
 /* AeroControl visual refresh: estilo corporativo inspirado en aerolineas */
+/*
+ * Redefinición de la paleta para el estilo actual (colores corporativos). Al cambiar un color
+ * hay que verificar su contraste: WCAG 2.1 AA exige 4.5:1 para texto normal.
+ */
 :root {
   --primary: #1b0088;
   --secondary: #ed1650;
@@ -1952,6 +2150,7 @@ tr[data-flight-detail]:hover {
   --shadow: 0 18px 45px rgba(16, 26, 61, .09);
 }
 
+/* Fondo con degradados suaves del estilo actual. */
 body {
   color: var(--ink);
   background:
@@ -1959,6 +2158,7 @@ body {
     linear-gradient(135deg, #f8f9ff 0%, #ffffff 48%, #eef3ff 100%);
 }
 
+/* Barra lateral con degradado en los colores corporativos. */
 aside {
   background:
     radial-gradient(circle at 50% 3%, rgba(237, 22, 80, .35), transparent 26%),
@@ -2027,6 +2227,7 @@ header {
 .card,
 .panel,
 .report-edit-panel,
+/* Estilo actual del modal de vuelos. */
 .flight-booking-modal {
   border-color: #dce4f2;
   border-radius: 18px;
@@ -2039,6 +2240,7 @@ header {
 }
 
 .card:hover,
+/* Los paneles se elevan levemente al pasar el puntero. */
 .panel:hover {
   box-shadow: 0 24px 56px rgba(16, 26, 61, .11);
 }
@@ -2080,21 +2282,25 @@ header {
   transition: transform .16s ease, box-shadow .16s ease, background .16s ease;
 }
 
+/* Los botones suben un píxel al pasar el puntero (respuesta visual). */
 .btn:hover {
   transform: translateY(-1px);
 }
 
+/* Botón de acción principal en el color corporativo. */
 .btn.primary {
   background: linear-gradient(90deg, var(--primary), var(--accent));
   color: #fff;
   box-shadow: 0 14px 28px rgba(27, 0, 136, .18);
 }
 
+/* Botón secundario con fondo claro, para acciones de menor importancia. */
 .btn.secondary {
   background: #eef2f8;
   color: #243453;
 }
 
+/* Botón para acciones destructivas, en rojo. */
 .btn.danger {
   background: #fff0f3;
   color: var(--red);
@@ -2150,6 +2356,7 @@ textarea {
   border-color: #c9d4ef;
 }
 
+/* Estilo actual de la pantalla de acceso, con el degradado corporativo. */
 .auth-screen {
   background:
     radial-gradient(circle at 18% 18%, rgba(237, 22, 80, .13), transparent 28%),
@@ -2232,6 +2439,7 @@ textarea {
   box-shadow: 0 10px 24px rgba(237, 22, 80, .12);
 }
 
+/* Estilo actual del panel de solicitudes pendientes. */
 .incoming-panel {
   border-color: #cad6ff;
   background: linear-gradient(135deg, #eef2ff, #ffffff);
@@ -2246,26 +2454,34 @@ textarea {
   box-shadow: 0 28px 80px rgba(16, 26, 61, .28);
 }
 
+/* Estilo actual de la cabecera de la ficha del vuelo. */
 .flight-detail-hero {
   background-color: #1b2a5b;
 }
 
+/* En pantallas angostas las tarjetas de herramientas pasan a una columna. */
 @media (max-width: 900px) {
   .content { padding: 18px; }
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .app { grid-template-columns: 1fr; }
   aside { position: static; height: auto; }
 }
+/* Subtítulo del panel de herramientas del rol. */
 .role-tools-panel .panel-head p {
   margin: 4px 0 0;
   color: var(--muted);
   font-size: 13px;
 }
+/*
+ * === Herramientas por rol ===
+ * Tarjetas con las herramientas propias de cada perfil (operador, supervisor, torre, gerencia y administrador).
+ */
 .role-tools-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
 }
+/* Tarjeta de una herramienta de rol. */
 .role-tool-card {
   border: 1px solid var(--line);
   border-radius: 18px;
@@ -2278,30 +2494,36 @@ textarea {
 .role-tool-card h4 { margin: 0; color: var(--primary); font-size: 16px; }
 .role-tool-card p { margin: 0; color: var(--muted); line-height: 1.45; font-size: 13px; }
 .role-action-list, .role-mini-list { display: grid; gap: 8px; }
+/* Tarea de la checklist del operador con su botón. */
 .role-task {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   padding: 10px 12px; border: 1px solid #dce4f2; border-radius: 14px;
   background: #fff; font-size: 13px; font-weight: 800;
 }
+/* Mapa de ubicaciones del operador para reportar incidencias con un toque. */
 .role-map {
   display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; min-height: 110px;
   padding: 10px; border: 1px dashed #b9c5dc; border-radius: 16px;
   background: linear-gradient(135deg, #eef2ff, #fff);
 }
+/* Cada botón del mapa representa una ubicación del aeropuerto. */
 .role-map button {
   border: 1px solid #ccd6eb; border-radius: 14px; background: #fff;
   color: var(--primary); font-weight: 900; cursor: pointer;
 }
 .role-kanban { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+/* Indicadores pequeños del supervisor y de la gerencia. */
 .role-kanban div, .timeline-item, .role-export-box {
   border: 1px solid #dce4f2; border-radius: 14px; background: #fff; padding: 10px;
 }
 .role-kanban strong { display: block; font-size: 24px; color: var(--primary); }
 .timeline-item { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
 .weather-overlay { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+/* Datos meteorológicos de la herramienta de torre. */
 .weather-overlay span {
   border-radius: 14px; padding: 10px; background: #eef2ff;
   color: var(--primary); font-weight: 900; text-align: center;
 }
 .what-if-control input { width: 100%; }
+/* En pantallas medianas las herramientas de rol pasan a una columna. */
 @media (max-width: 1100px) { .role-tools-grid { grid-template-columns: 1fr; } }
