@@ -1,4 +1,4 @@
-# Punto 9 (alternativa sin VM): AeroControl Ops en producción on-premise sobre este equipo Windows.
+﻿# Punto 9 (alternativa sin VM): AeroControl Ops en producción on-premise sobre este equipo Windows.
 # Uso:  powershell -ExecutionPolicy Bypass -File deploy\start-windows.ps1
 # Requiere: Node.js, servicio MySQL80 activo y un archivo .env con la contraseña de MySQL (DB_PASSWORD).
 $ErrorActionPreference = "Stop"

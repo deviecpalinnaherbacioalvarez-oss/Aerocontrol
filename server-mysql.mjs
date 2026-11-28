@@ -186,13 +186,15 @@ export async function ensureDatabase(pool) {
       correo VARCHAR(120) NOT NULL UNIQUE,
       rol ENUM('Operador','Supervisor','Administrador') NOT NULL DEFAULT 'Operador',
       area VARCHAR(80) NOT NULL DEFAULT 'Operaciones',
-      password_hash VARCHAR(128) NOT NULL,
+      password_hash VARCHAR(255) NOT NULL,
       habilitado TINYINT(1) NOT NULL DEFAULT 1,
       creado_en TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
     )
   `);
 
   await ensureColumn(pool, "usuarios", "habilitado", "habilitado TINYINT(1) NOT NULL DEFAULT 1");
+  // scrypt$<sal 32 hex>$<hash 128 hex> ocupa 168 caracteres: las bases creadas con VARCHAR(64/128) se amplían.
+  await pool.query("ALTER TABLE usuarios MODIFY password_hash VARCHAR(255) NOT NULL");
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS sesiones (

@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS usuarios (
   correo VARCHAR(120) NOT NULL UNIQUE,
   rol ENUM('Operador','Supervisor','Administrador') NOT NULL DEFAULT 'Operador',
   area VARCHAR(80) NOT NULL DEFAULT 'Operaciones',
-  password_hash VARCHAR(128) NOT NULL,
+  password_hash VARCHAR(255) NOT NULL,
   habilitado TINYINT(1) NOT NULL DEFAULT 1,
   creado_en TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
