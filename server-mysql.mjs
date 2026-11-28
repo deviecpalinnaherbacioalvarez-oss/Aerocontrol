@@ -599,7 +599,10 @@ export function createRequestHandler(pool, {
 
       if (url.pathname.startsWith("/api/")) {
         const csrf = validateCsrf(req, parseCookies(req));
-        if (!csrf.ok) return sendJson(res, 403, { error: csrf.reason });
+        if (!csrf.ok) {
+          console.warn("CSRF bloqueado:", JSON.stringify({ path: url.pathname, reason: csrf.reason, origin: req.headers.origin, host: req.headers.host, fetchSite: req.headers["sec-fetch-site"], hasHeader: Boolean(req.headers["x-csrf-token"]) }));
+          return sendJson(res, 403, { error: csrf.reason });
+        }
       }
 
       if (req.method === "GET" && url.pathname === "/api/auth/crypto-challenge") {
