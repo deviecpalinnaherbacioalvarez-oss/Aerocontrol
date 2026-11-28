@@ -26,7 +26,16 @@ npm test              # 16/16
 
 Crea un archivo `.env` a partir de `.env.example` con tu contraseña de MySQL y ejecuta `npm run start:mysql`. Luego abre `https://localhost:4173`. El navegador avisará de que el certificado es autofirmado: acepta el aviso o importa `certs/server.crt` en *Entidades de certificación raíz de confianza* para ver el candado limpio.
 
-## Punto 9: servidor propio en una VM Ubuntu
+## Punto 9 (opción usada): servidor on-premise en el propio equipo Windows
+
+Si la VM es demasiado lenta, el mismo equipo Windows hace de servidor de producción en la red local, con MySQL80 y HTTPS:
+
+1. Copia `.env.example` como `.env` y escribe tu contraseña de MySQL en `DB_PASSWORD`.
+2. Ejecuta `powershell -ExecutionPolicy Bypass -File deploy\start-windows.ps1`.
+3. El script fija `HOST=0.0.0.0`, `PORT=8443` y `REQUIRE_ENCRYPTED_CREDENTIALS=1`, genera el certificado si falta y muestra las URL (`https://<IP-del-equipo>:8443`). Permite el acceso en el aviso del Firewall de Windows (red privada).
+4. Evidencias: la URL abierta desde otro equipo o celular de la misma red, y la consola del servidor en ejecución.
+
+## Punto 9 (alternativa): servidor propio en una VM Ubuntu
 
 ### 1. Crear la VM (VirtualBox)
 1. Descarga **Ubuntu Server 24.04 LTS** y crea una VM con 2 CPU, 2–4 GB de RAM y 20 GB de disco.
