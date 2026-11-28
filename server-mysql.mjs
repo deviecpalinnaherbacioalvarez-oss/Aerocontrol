@@ -38,14 +38,19 @@ import {
   validateCsrf
 } from "./lib/transport-security.mjs";
 
+// Rutas base: carpeta del proyecto y carpeta pública desde la que se sirve el frontend.
 const root = fileURLToPath(new URL(".", import.meta.url));
 const defaultPublicDir = join(root, "public");
 
+// Cabeceras comunes de la API: JSON en UTF-8 y sin caché, para que el navegador
+// nunca muestre datos operativos desactualizados.
 const jsonHeaders = {
   "Content-Type": "application/json; charset=utf-8",
   "Cache-Control": "no-store"
 };
 
+// Tipos MIME de los archivos estáticos. Una extensión que no esté aquí se envía
+// como binario genérico (application/octet-stream).
 const mime = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
@@ -67,10 +72,18 @@ function appendCookie(res, cookie) {
   res.setHeader("Set-Cookie", [...list, cookie]);
 }
 
+/**
+ * Escribe la cookie de sesión. Solo la marca como Secure si la petición llegó por HTTPS
+ * (res.aeroSecure). Con maxAge = 0 el navegador la borra, que es como se cierra la sesión.
+ */
 function setSessionCookie(res, token, maxAgeSeconds) {
   appendCookie(res, buildSessionCookie(token, maxAgeSeconds, { secure: Boolean(res.aeroSecure) }));
 }
 
+/**
+ * Error controlado con código HTTP. El manejador principal lo convierte en una
+ * respuesta JSON con ese estado, en lugar de un 500 genérico.
+ */
 class HttpError extends Error {
   constructor(status, message) {
     super(message);
@@ -78,11 +91,16 @@ class HttpError extends Error {
   }
 }
 
+/** Envía una respuesta JSON con el código de estado indicado y las cabeceras sin caché. */
 function sendJson(res, status, body) {
   res.writeHead(status, jsonHeaders);
   res.end(JSON.stringify(body));
 }
 
+/**
+ * Lee el cuerpo JSON de la petición. Rechaza cuerpos de más de 1 MB (413) para que
+ * un cliente no pueda agotar la memoria del servidor, y responde 400 si el JSON es inválido.
+ */
 async function readJson(req) {
   let raw = "";
   for await (const chunk of req) {
@@ -97,11 +115,17 @@ async function readJson(req) {
   }
 }
 
+/** Convierte "Tránsito" (con tilde, como llega del formulario) al valor sin tilde del ENUM de MySQL. */
 function normalizeFlightType(tipo) {
   if (tipo === "Tránsito") return "Transito";
   return tipo;
 }
 
+/**
+ * Regla de negocio de vuelos: todos los campos son obligatorios, el código tiene de 3 a 12
+ * caracteres (letras, números o guion) y el estado debe ser uno de FLIGHT_STATES.
+ * Devuelve el mensaje de error para el usuario, o null si el vuelo es válido.
+ */
 function validateFlight(data) {
   const required = ["codigo", "ruta", "hora", "puerta", "estado", "tipo"];
   const missing = required.filter(key => !String(data[key] ?? "").trim());
@@ -111,6 +135,10 @@ function validateFlight(data) {
   return null;
 }
 
+/**
+ * Indica si una columna existe. Solo acepta tablas de una lista blanca porque el nombre
+ * de la tabla se concatena en el SQL y no puede enviarse como parámetro (evita inyección SQL).
+ */
 async function columnExists(pool, table, column) {
   if (!["reportes", "usuarios"].includes(table)) {
     throw new Error(`Tabla no permitida para inspección: ${table}`);
@@ -119,6 +147,7 @@ async function columnExists(pool, table, column) {
   return rows.length > 0;
 }
 
+/** Agrega la columna si falta, para actualizar bases creadas con versiones anteriores del esquema. */
 async function ensureColumn(pool, table, column, definition) {
   if (!(await columnExists(pool, table, column))) {
     await pool.query(`ALTER TABLE ${table} ADD COLUMN ${definition}`);
@@ -127,6 +156,7 @@ async function ensureColumn(pool, table, column, definition) {
 
 /** Creates required schema tables (including persistent sessions & login attempts) and seeds demo data. */
 export async function ensureDatabase(pool) {
+  // Vuelos: un registro por vuelo con código único, ruta, hora, puerta, estado y tipo.
   await pool.query(`
     CREATE TABLE IF NOT EXISTS vuelos (
       id INT AUTO_INCREMENT PRIMARY KEY,
@@ -140,6 +170,7 @@ export async function ensureDatabase(pool) {
     )
   `);
 
+  // Incidencias operativas. Si se borra el vuelo asociado, la incidencia se conserva con vuelo_id en NULL.
   await pool.query(`
     CREATE TABLE IF NOT EXISTS incidencias (
       id INT AUTO_INCREMENT PRIMARY KEY,
@@ -157,6 +188,7 @@ export async function ensureDatabase(pool) {
     )
   `);
 
+  // Recursos del aeropuerto: pistas, puertas y equipos de soporte, con su estado actual.
   await pool.query(`
     CREATE TABLE IF NOT EXISTS recursos (
       id INT AUTO_INCREMENT PRIMARY KEY,
@@ -167,6 +199,7 @@ export async function ensureDatabase(pool) {
     )
   `);
 
+  // Bitácora de auditoría: cada acción importante queda registrada con fecha y hora (HU-07).
   await pool.query(`
     CREATE TABLE IF NOT EXISTS bitacora (
       id INT AUTO_INCREMENT PRIMARY KEY,
@@ -176,6 +209,7 @@ export async function ensureDatabase(pool) {
     )
   `);
 
+  // Usuarios. La contraseña nunca se guarda en texto plano: solo su hash scrypt con sal.
   await pool.query(`
     CREATE TABLE IF NOT EXISTS usuarios (
       id INT AUTO_INCREMENT PRIMARY KEY,
@@ -196,6 +230,8 @@ export async function ensureDatabase(pool) {
   // scrypt$<sal 32 hex>$<hash 128 hex> ocupa 168 caracteres: las bases creadas con VARCHAR(64/128) se amplían.
   await pool.query("ALTER TABLE usuarios MODIFY password_hash VARCHAR(255) NOT NULL");
 
+  // Punto 6: sesiones persistentes. Se guarda el hash del token y no el token, para que una
+  // filtración de esta tabla no permita suplantar sesiones. Al borrar un usuario se borran sus sesiones.
   await pool.query(`
     CREATE TABLE IF NOT EXISTS sesiones (
       id INT AUTO_INCREMENT PRIMARY KEY,
@@ -210,6 +246,8 @@ export async function ensureDatabase(pool) {
     )
   `);
 
+  // Límite de intentos: contador de fallos por clave (IP + DNI y solo DNI), con el momento del
+  // primer intento de la ventana y la hora hasta la que el acceso queda bloqueado.
   await pool.query(`
     CREATE TABLE IF NOT EXISTS intentos_login (
       clave VARCHAR(120) PRIMARY KEY,
@@ -220,6 +258,7 @@ export async function ensureDatabase(pool) {
     )
   `);
 
+  // Reportes del panel. Se eliminan de forma lógica (eliminado = 1) para no perder el historial.
   await pool.query(`
     CREATE TABLE IF NOT EXISTS reportes (
       id INT AUTO_INCREMENT PRIMARY KEY,
@@ -239,6 +278,8 @@ export async function ensureDatabase(pool) {
     )
   `);
 
+  // Migración de bases antiguas: agrega las columnas de reportes que no existían antes y copia
+  // los datos de las columnas con nombre anterior (tipo_reporte, id_usuario).
   await ensureColumn(pool, "reportes", "tipo", "tipo VARCHAR(80) NOT NULL DEFAULT 'Operacional'");
   await ensureColumn(pool, "reportes", "titulo", "titulo VARCHAR(160) NOT NULL DEFAULT 'Reporte operacional'");
   await ensureColumn(pool, "reportes", "fuente", "fuente VARCHAR(180) NOT NULL DEFAULT 'vuelos, recursos, incidencias y bitacora'");
@@ -258,6 +299,7 @@ export async function ensureDatabase(pool) {
   await pool.query("UPDATE reportes SET titulo = tipo WHERE titulo IS NULL OR titulo = '' OR titulo = 'Reporte operacional'");
   await pool.query("UPDATE reportes SET fecha_generacion = CURDATE() WHERE fecha_generacion IS NULL");
 
+  // Solicitudes de llegada o salida que esperan la autorización de la torre o del administrador.
   await pool.query(`
     CREATE TABLE IF NOT EXISTS solicitudes_operativas (
       id INT AUTO_INCREMENT PRIMARY KEY,
@@ -274,6 +316,7 @@ export async function ensureDatabase(pool) {
     )
   `);
 
+  // Acciones registradas desde las herramientas de cada rol (torre, supervisor, etc.), con datos en JSON.
   await pool.query(`
     CREATE TABLE IF NOT EXISTS acciones_rol (
       id INT AUTO_INCREMENT PRIMARY KEY,
@@ -290,6 +333,8 @@ export async function ensureDatabase(pool) {
     )
   `);
 
+  // Usuarios de prueba, uno por perfil: Administrador, Operador, Supervisor, Torre y Gerencia CORPAC.
+  // Todos usan la contraseña de demostración; en un despliegue real deben cambiarse.
   const seedUsers = [
     ["Admin", "AeroControl", "12345678", "987654321", "admin@aerocontrol.local", "Administrador", "Sistemas", "AeroControl1!"],
     ["Carlos", "Operador", "23456789", "987654322", "operador@aerocontrol.local", "Operador", "Operaciones aeroportuarias", "AeroControl1!"],
@@ -315,6 +360,7 @@ export async function ensureDatabase(pool) {
     );
   }
 
+  // Datos de demostración: vuelos de ejemplo. ON DUPLICATE KEY UPDATE los repone sin duplicarlos.
   await pool.query(`
     INSERT INTO vuelos (codigo, ruta, hora, puerta, estado, tipo)
     VALUES
@@ -331,6 +377,7 @@ export async function ensureDatabase(pool) {
       tipo = VALUES(tipo)
   `);
 
+  // Datos de demostración: pistas, puertas y equipos de soporte.
   await pool.query(`
     INSERT INTO recursos (tipo, codigo, estado, detalle)
     VALUES
@@ -346,6 +393,7 @@ export async function ensureDatabase(pool) {
       detalle = VALUES(detalle)
   `);
 
+  // Incidencia de ejemplo enlazada al vuelo retrasado AAL982.
   const [[flight]] = await pool.query("SELECT id FROM vuelos WHERE codigo = ?", ["AAL982"]);
   if (flight) {
     await pool.query(
@@ -361,6 +409,7 @@ export async function ensureDatabase(pool) {
   }
 
   const [[adminUser]] = await pool.query("SELECT id FROM usuarios WHERE dni = ?", ["12345678"]);
+  // Un reporte de ejemplo por tipo. Solo se inserta si no existe ya uno igual sin eliminar.
   const reportSeeds = [
     ["Operacional", "Reporte diario de vuelos", "Vuelos monitoreados por turno, salidas autorizadas, llegadas confirmadas y operaciones con retraso."],
     ["Incidencias operativas", "Reporte de incidencias abiertas", "Seguimiento de incidencias por prioridad, responsable operativo y estado de atencion."],
@@ -381,6 +430,7 @@ export async function ensureDatabase(pool) {
     );
   }
 
+  // Primer registro de la bitácora: solo se escribe cuando la tabla está vacía.
   await pool.query(
     `INSERT INTO bitacora (accion, detalle)
      SELECT 'INICIALIZACION', 'Base de datos MySQL lista para AeroControl OPS'
@@ -394,6 +444,7 @@ export function createRequestHandler(pool, {
   credentialVault = createCredentialVault(),
   requireEncryptedCredentials = process.env.REQUIRE_ENCRYPTED_CREDENTIALS === "1"
 } = {}) {
+  // Ruta absoluta de la carpeta pública; sirve para impedir que se pidan archivos fuera de ella.
   const resolvedPublicDir = resolve(publicDir);
 
   /**
@@ -412,6 +463,10 @@ export function createRequestHandler(pool, {
     return { ok: true, value: plain };
   }
 
+  /**
+   * Sirve los archivos del frontend. La ruta se resuelve dentro de la carpeta pública y
+   * cualquier intento de salir de ella (por ejemplo "/../server-mysql.mjs") responde 403.
+   */
   async function serveStatic(req, res, pathname) {
     if (pathname === "/" || pathname.endsWith(".html")) {
       // HTML must never be cached and always hands the page its CSRF double-submit token.
@@ -421,6 +476,7 @@ export function createRequestHandler(pool, {
     const safePath = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
     const filePath = resolve(resolvedPublicDir, safePath);
 
+    // Protección contra path traversal: el archivo debe estar dentro de la carpeta pública.
     if (filePath !== resolvedPublicDir && !filePath.startsWith(resolvedPublicDir + sep)) {
       res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
       return res.end("Acceso denegado");
@@ -437,10 +493,16 @@ export function createRequestHandler(pool, {
     }
   }
 
+  /** Registra una acción en la bitácora de auditoría (tabla bitacora). */
   async function logAudit(action, detail) {
     await pool.query("INSERT INTO bitacora (accion, detalle) VALUES (?, ?)", [action, detail]);
   }
 
+  /**
+   * Punto 6: obtiene el usuario de la sesión a partir de la cookie aerocontrol_session.
+   * Busca el hash del token en la tabla sesiones y descarta (y borra) la sesión si expiró o si
+   * el usuario fue deshabilitado, así la revocación de acceso es inmediata.
+   */
   async function resolveSession(req) {
     const token = parseCookies(req).aerocontrol_session;
     if (!token) return null;
@@ -465,6 +527,10 @@ export function createRequestHandler(pool, {
     return { tokenHash, user: publicUser(row) };
   }
 
+  /**
+   * Crea una sesión: genera un token aleatorio, guarda solo su hash con la fecha de expiración
+   * (SESSION_TTL_MS) y entrega el token al navegador en una cookie HttpOnly.
+   */
   async function createSession(res, user) {
     const token = generateSessionToken();
     const tokenHash = hashSessionToken(token);
@@ -477,6 +543,7 @@ export function createRequestHandler(pool, {
     return token;
   }
 
+  /** Cierra la sesión actual: borra el token de la base, vacía la cookie y devuelve quién la tenía. */
   async function destroySessionByRequest(req, res) {
     const token = parseCookies(req).aerocontrol_session;
     let activeUser = null;
@@ -490,16 +557,25 @@ export function createRequestHandler(pool, {
     return activeUser;
   }
 
+  /** Cierra todas las sesiones de un usuario (al deshabilitarlo, cambiarle el rol o cambiar su contraseña). */
   async function revokeUserSessions(userId) {
     await pool.query("DELETE FROM sesiones WHERE usuario_id = ?", [userId]);
   }
 
+  /**
+   * Claves del límite de intentos: una por IP + DNI y otra solo por DNI. Así se bloquea a quien
+   * prueba contraseñas desde una IP y también a quien cambia de IP atacando el mismo DNI.
+   */
   function loginKeysFor(req, dni) {
     const ip = String(req.socket?.remoteAddress || "local").slice(0, 64);
     const cleanDni = String(dni || "").trim();
     return [`ip:${ip}:${cleanDni}`, `dni:${cleanDni}`];
   }
 
+  /**
+   * Lee los intentos de una clave. Si el bloqueo sigue vigente lo devuelve tal cual; si la
+   * ventana LOGIN_WINDOW_MS ya pasó, reinicia el contador.
+   */
   async function readAttemptState(clave, now) {
     const [rows] = await pool.query(
       "SELECT clave, intentos, primer_intento, bloqueado_hasta FROM intentos_login WHERE clave = ? LIMIT 1",
@@ -527,6 +603,7 @@ export function createRequestHandler(pool, {
     };
   }
 
+  /** Devuelve hasta cuándo está bloqueado el acceso, tomando el bloqueo más largo de todas las claves. */
   async function getBlockedUntil(keys, now) {
     let blockedUntil = 0;
     for (const key of keys) {
@@ -536,6 +613,10 @@ export function createRequestHandler(pool, {
     return blockedUntil;
   }
 
+  /**
+   * Suma un intento fallido a cada clave. Al llegar a LOGIN_MAX_ATTEMPTS (5) bloquea el acceso
+   * durante LOGIN_LOCK_MS (15 minutos). Devuelve el mayor conteo y el fin del bloqueo.
+   */
   async function recordLoginFailure(keys, now) {
     let maxAttempts = 0;
     let blockedUntil = 0;
@@ -558,12 +639,14 @@ export function createRequestHandler(pool, {
     return { count: maxAttempts, blockedUntil };
   }
 
+  /** Reinicia el contador de intentos después de un inicio de sesión correcto. */
   async function clearLoginAttempts(keys) {
     for (const key of keys) {
       await pool.query("DELETE FROM intentos_login WHERE clave = ?", [key]);
     }
   }
 
+  /** Exige una sesión válida. Si no la hay, responde 401, borra la cookie vencida y devuelve null. */
   async function requireAuth(req, res) {
     const session = await resolveSession(req);
     if (!session) {
@@ -576,6 +659,10 @@ export function createRequestHandler(pool, {
     return session;
   }
 
+  /**
+   * Punto 6 (control de acceso): exige sesión y al menos uno de los permisos indicados.
+   * Los permisos de cada rol se definen en lib/access-control.mjs; si no alcanza, responde 403.
+   */
   async function requirePermission(req, res, permissions, deniedMessage) {
     const session = await requireAuth(req, res);
     if (!session) return null;
@@ -587,16 +674,22 @@ export function createRequestHandler(pool, {
     return session;
   }
 
+  /**
+   * Manejador principal: aplica las cabeceras de seguridad, valida CSRF en toda la API y
+   * enruta según método y ruta. Un error no controlado se responde como 500 sin detalles internos.
+   */
   return async function requestHandler(req, res) {
     try {
       const url = new URL(req.url, `http://${req.headers.host || "127.0.0.1"}`);
       res.aeroSecure = isSecureRequest(req);
       applySecurityHeaders(res, { secure: res.aeroSecure });
 
+      // Todo lo que no empieza por /api/ es un archivo estático del frontend.
       if (req.method === "GET" && !url.pathname.startsWith("/api/")) {
         return serveStatic(req, res, url.pathname);
       }
 
+      // Punto 7: protección CSRF (double-submit cookie) para todas las rutas de la API.
       if (url.pathname.startsWith("/api/")) {
         const csrf = validateCsrf(req, parseCookies(req));
         if (!csrf.ok) {
@@ -610,6 +703,7 @@ export function createRequestHandler(pool, {
         return sendJson(res, 200, credentialVault.issueChallenge());
       }
 
+      // Devuelve el usuario de la sesión actual (o null). El frontend lo consulta al cargar la página.
       if (req.method === "GET" && url.pathname === "/api/auth/me") {
         const session = await resolveSession(req);
         if (!session && parseCookies(req).aerocontrol_session) {
@@ -618,6 +712,7 @@ export function createRequestHandler(pool, {
         return sendJson(res, 200, { user: session?.user || null });
       }
 
+      // Registro público. La contraseña llega cifrada y debe cumplir la política de claves.
       if (req.method === "POST" && url.pathname === "/api/auth/register") {
         const data = await readJson(req);
         const secret = resolveSecret(data, "password");
@@ -658,6 +753,8 @@ export function createRequestHandler(pool, {
         }
       }
 
+      // Inicio de sesión. Orden de validación: formato del DNI, bloqueo por intentos (429),
+      // credenciales (401), cuenta habilitada (403) y, si todo es correcto, sesión nueva.
       if (req.method === "POST" && url.pathname === "/api/auth/login") {
         const data = await readJson(req);
         const dni = String(data.dni || "").trim();
@@ -726,6 +823,7 @@ export function createRequestHandler(pool, {
         return sendJson(res, 200, { user: publicData });
       }
 
+      // Cierre de sesión: elimina la sesión en la base de datos y la cookie en el navegador.
       if (req.method === "POST" && url.pathname === "/api/auth/logout") {
         const previousUser = await destroySessionByRequest(req, res);
         if (previousUser) {
@@ -734,6 +832,8 @@ export function createRequestHandler(pool, {
         return sendJson(res, 200, { ok: true });
       }
 
+      // Edición del propio perfil. Nadie puede asignarse un área con más privilegios que su rol y, si
+      // cambia la contraseña, se cierran sus demás sesiones y se crea una nueva.
       if (req.method === "PATCH" && url.pathname === "/api/auth/profile") {
         const session = await requireAuth(req, res);
         if (!session) return;
@@ -801,6 +901,7 @@ export function createRequestHandler(pool, {
         return sendJson(res, 200, { user: publicData });
       }
 
+      // Lista de usuarios: solo para perfiles con permiso manageUsers (Administrador).
       if (req.method === "GET" && url.pathname === "/api/usuarios") {
         const session = await requirePermission(req, res, "manageUsers", "Solo el Administrador puede consultar usuarios.");
         if (!session) return;
@@ -813,6 +914,8 @@ export function createRequestHandler(pool, {
         return sendJson(res, 200, rows);
       }
 
+      // Edición de usuarios por el Administrador, incluido el interruptor Habilitar/Deshabilitar.
+      // Reglas: nadie puede deshabilitarse a sí mismo ni cambiar su propio rol.
       if (req.method === "PATCH" && url.pathname.startsWith("/api/usuarios/")) {
         const session = await requirePermission(req, res, "manageUsers", "Tu perfil no puede modificar usuarios.");
         if (!session) return;
@@ -868,6 +971,7 @@ export function createRequestHandler(pool, {
           throw err;
         }
 
+        // Si la cuenta se deshabilita o cambian sus privilegios, sus sesiones abiertas dejan de valer al instante.
         if (!habilitado || rol !== existingUser.rol || area !== existingUser.area) {
           await revokeUserSessions(id);
         }
@@ -883,6 +987,7 @@ export function createRequestHandler(pool, {
         return sendJson(res, 200, user);
       }
 
+      // Vuelos: lectura para cualquier usuario autenticado.
       if (req.method === "GET" && url.pathname === "/api/vuelos") {
         const session = await requireAuth(req, res);
         if (!session) return;
@@ -890,6 +995,8 @@ export function createRequestHandler(pool, {
         return sendJson(res, 200, rows);
       }
 
+      // Registro de un vuelo nuevo o autorización de una solicitud de llegada o salida.
+      // El código y la puerta se guardan en mayúsculas.
       if (req.method === "POST" && url.pathname === "/api/vuelos") {
         const session = await requirePermission(
           req,
@@ -928,6 +1035,7 @@ export function createRequestHandler(pool, {
         return sendJson(res, 201, { ok: true });
       }
 
+      // Cambio de estado de un vuelo (por ejemplo, de Programado a Embarcando).
       if (req.method === "PATCH" && url.pathname.startsWith("/api/vuelos/")) {
         const session = await requirePermission(req, res, "changeFlight", "Tu perfil no puede cambiar el estado de vuelos.");
         if (!session) return;
@@ -948,6 +1056,7 @@ export function createRequestHandler(pool, {
         return sendJson(res, 200, { ok: true });
       }
 
+      // Incidencias, de la más reciente a la más antigua.
       if (req.method === "GET" && url.pathname === "/api/incidencias") {
         const session = await requireAuth(req, res);
         if (!session) return;
@@ -955,6 +1064,7 @@ export function createRequestHandler(pool, {
         return sendJson(res, 200, rows);
       }
 
+      // Nueva incidencia. Su código se genera en secuencia: INC-001, INC-002, ...
       if (req.method === "POST" && url.pathname === "/api/incidencias") {
         const session = await requirePermission(req, res, "simulateIncident", "Tu perfil no puede registrar incidencias.");
         if (!session) return;
@@ -983,6 +1093,7 @@ export function createRequestHandler(pool, {
         return sendJson(res, 201, { ok: true, codigo });
       }
 
+      // Recursos aeroportuarios ordenados por tipo y código.
       if (req.method === "GET" && url.pathname === "/api/recursos") {
         const session = await requireAuth(req, res);
         if (!session) return;
@@ -990,6 +1101,7 @@ export function createRequestHandler(pool, {
         return sendJson(res, 200, rows);
       }
 
+      // Cambio de estado de una pista, puerta o equipo de soporte (HU-03).
       if (req.method === "PATCH" && url.pathname.startsWith("/api/recursos/")) {
         const session = await requirePermission(req, res, "updateResource", "Tu perfil no puede actualizar recursos.");
         if (!session) return;
@@ -1009,6 +1121,8 @@ export function createRequestHandler(pool, {
         return sendJson(res, 200, resource);
       }
 
+      // Reportes vigentes (no eliminados). Se detecta el nombre de la columna id porque algunas
+      // bases antiguas la llamaban id_reporte.
       if (req.method === "GET" && url.pathname === "/api/reportes") {
         const session = await requirePermission(req, res, "generateReport", "Tu perfil no tiene acceso a reportes.");
         if (!session) return;
@@ -1025,6 +1139,7 @@ export function createRequestHandler(pool, {
         return sendJson(res, 200, rows);
       }
 
+      // Generación de un reporte (HU-05). Si la fecha no tiene formato AAAA-MM-DD se usa la de hoy.
       if (req.method === "POST" && url.pathname === "/api/reportes") {
         const session = await requirePermission(req, res, "generateReport", "Tu perfil no puede generar reportes.");
         if (!session) return;
@@ -1049,6 +1164,7 @@ export function createRequestHandler(pool, {
         return sendJson(res, 201, { ok: true, id: result.insertId });
       }
 
+      // Edición del tipo, título, contenido y fecha de un reporte existente.
       if (req.method === "PATCH" && url.pathname.startsWith("/api/reportes/")) {
         const session = await requirePermission(req, res, "generateReport", "Tu perfil no puede editar reportes.");
         if (!session) return;
@@ -1079,6 +1195,7 @@ export function createRequestHandler(pool, {
         return sendJson(res, 200, { ok: true });
       }
 
+      // Eliminación lógica: el reporte se marca como eliminado y deja de listarse, pero no se borra.
       if (req.method === "DELETE" && url.pathname.startsWith("/api/reportes/")) {
         const session = await requirePermission(req, res, "generateReport", "Tu perfil no puede eliminar reportes.");
         if (!session) return;
@@ -1094,6 +1211,7 @@ export function createRequestHandler(pool, {
         return sendJson(res, 200, { ok: true });
       }
 
+      // Solicitudes pendientes, ordenadas por la hora desde la que pueden atenderse.
       if (req.method === "GET" && url.pathname === "/api/solicitudes") {
         const session = await requireAuth(req, res);
         if (!session) return;
@@ -1109,6 +1227,8 @@ export function createRequestHandler(pool, {
         return sendJson(res, 200, rows);
       }
 
+      // Registra (o reabre) una solicitud de llegada o salida. Al confirmar una llegada, el frontend
+      // agenda aquí la salida posterior del mismo avión (origen_vuelo).
       if (req.method === "POST" && url.pathname === "/api/solicitudes") {
         const session = await requirePermission(
           req,
@@ -1156,6 +1276,7 @@ export function createRequestHandler(pool, {
         return sendJson(res, 201, requestRow);
       }
 
+      // Cierra o rechaza una solicitud. DELETE no la borra: la deja en estado "Cerrada".
       if ((req.method === "PATCH" || req.method === "DELETE") && url.pathname.startsWith("/api/solicitudes/")) {
         const session = await requirePermission(
           req,
@@ -1176,6 +1297,7 @@ export function createRequestHandler(pool, {
         return sendJson(res, 200, { ok: true });
       }
 
+      // Últimas 80 acciones de las herramientas de rol, con el nombre de quien las registró.
       if (req.method === "GET" && url.pathname === "/api/role-tools") {
         const session = await requireAuth(req, res);
         if (!session) return;
@@ -1195,6 +1317,8 @@ export function createRequestHandler(pool, {
         })));
       }
 
+      // Registra una acción de rol. El rol se toma de la sesión en el servidor, así el cliente no
+      // puede enviar acciones a nombre de otro rol.
       if (req.method === "POST" && url.pathname === "/api/role-tools") {
         const session = await requireAuth(req, res);
         if (!session) return;
@@ -1221,6 +1345,7 @@ export function createRequestHandler(pool, {
         return sendJson(res, 201, { ok: true, id: result.insertId });
       }
 
+      // Indicadores del tablero (HU-04): llegadas, salidas, retrasos, incidencias abiertas y eventos auditados.
       if (req.method === "GET" && url.pathname === "/api/metricas") {
         const session = await requireAuth(req, res);
         if (!session) return;
@@ -1241,6 +1366,7 @@ export function createRequestHandler(pool, {
         });
       }
 
+      // Bitácora: últimos 50 eventos, solo para perfiles con permiso viewAudit.
       if (req.method === "GET" && url.pathname === "/api/bitacora") {
         const session = await requirePermission(req, res, "viewAudit", "Tu perfil no tiene acceso a la bitácora de auditoría.");
         if (!session) return;
@@ -1249,6 +1375,7 @@ export function createRequestHandler(pool, {
         return sendJson(res, 200, rows);
       }
 
+      // Ninguna ruta de la API coincidió.
       return sendJson(res, 404, { error: "Ruta no encontrada" });
     } catch (error) {
       if (error instanceof HttpError) {
@@ -1260,9 +1387,11 @@ export function createRequestHandler(pool, {
   };
 }
 
+// El servidor solo arranca si este archivo se ejecuta directamente; las pruebas lo importan sin iniciarlo.
 const isMainModule = Boolean(process.argv[1]) && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
 if (isMainModule) {
+  // Conexión a MySQL con variables de entorno (.env); los valores por defecto sirven para desarrollo local.
   const { default: mysql } = await import("mysql2/promise");
   const dbConfig = {
     host: process.env.DB_HOST || "127.0.0.1",
@@ -1274,6 +1403,7 @@ if (isMainModule) {
     connectionLimit: 10
   };
 
+  // Conexión sin base seleccionada, solo para crear la base de datos si todavía no existe.
   const setupPool = await mysql.createPool({
     ...dbConfig,
     database: undefined

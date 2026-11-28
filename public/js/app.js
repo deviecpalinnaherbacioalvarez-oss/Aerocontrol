@@ -20,10 +20,13 @@
 
 // Punto 7: protección CSRF (double-submit). Toda petición que modifica datos envía el token de la cookie.
 const CSRF_COOKIE_NAME = "aerocontrol_csrf";
+/** Lee el token CSRF que el servidor dejó en la cookie aerocontrol_csrf. */
 function readCsrfToken() {
   const match = document.cookie.split(";").map(part => part.trim()).find(part => part.startsWith(CSRF_COOKIE_NAME + "="));
   return match ? decodeURIComponent(match.slice(CSRF_COOKIE_NAME.length + 1)) : "";
 }
+// Envuelve window.fetch: toda petición propia que modifica datos (POST, PATCH, DELETE) agrega
+// la cabecera X-CSRF-Token. Así el servidor rechaza peticiones falsificadas desde otro sitio.
 (function protectFetch() {
   const nativeFetch = window.fetch.bind(window);
   window.fetch = (input, init = {}) => {
@@ -41,20 +44,29 @@ function readCsrfToken() {
 
 // Punto 8: la contraseña nunca sale del navegador en texto plano. Se exige contexto seguro (HTTPS) y se cifra
 // con RSA-OAEP SHA-256 usando la clave pública del servidor y un nonce de un solo uso (anti-replay).
+/** Exige un contexto seguro (HTTPS) y la API Web Crypto antes de cifrar credenciales. */
 function ensureSecureTransport() {
   if (!window.isSecureContext || !window.crypto?.subtle) {
     throw new Error("Conexión no segura: abre AeroControl Ops con HTTPS para enviar credenciales.");
   }
 }
+/** Convierte texto Base64 a bytes (para importar la clave pública del servidor). */
 function base64ToBytes(value) {
   const binary = atob(value);
   return Uint8Array.from(binary, char => char.charCodeAt(0));
 }
+/** Convierte bytes a Base64 para enviar el texto cifrado dentro del JSON. */
 function bytesToBase64(buffer) {
   let binary = "";
   new Uint8Array(buffer).forEach(byte => { binary += String.fromCharCode(byte); });
   return btoa(binary);
 }
+/**
+ * Punto 8: cifra una contraseña en el navegador antes de enviarla.
+ * 1. Pide al servidor su clave pública y un nonce de un solo uso (/api/auth/crypto-challenge).
+ * 2. Cifra {contraseña, nonce, hora} con RSA-OAEP SHA-256.
+ * Un nonce que ya se usó o venció hace que el servidor rechace el sobre (anti-replay).
+ */
 async function encryptSecret(secret) {
   ensureSecureTransport();
   const response = await fetch("/api/auth/crypto-challenge", { cache: "no-store" });
@@ -66,6 +78,7 @@ async function encryptSecret(secret) {
   return { keyId: challenge.keyId, nonce: challenge.nonce, data: bytesToBase64(cipher) };
 }
 
+// Título y subtítulo de cada vista del menú principal.
 const views = {
   dashboard: ["Resumen de operaciones", "Monitoreo activo de vuelos, recursos, tráfico e incidencias."],
   vuelos: ["Vuelos en tiempo real", "Consulta, registro y actualización de operaciones de vuelo."],
@@ -76,6 +89,8 @@ const views = {
   perfil: ["Perfil de usuario", "Gestión de datos del operador autenticado."]
 };
 
+// Matriz de permisos por perfil (Punto 6): qué vistas ve y qué acciones puede ejecutar cada uno.
+// En el navegador solo oculta botones; el servidor vuelve a validar cada permiso en la API.
 const actorPermissions = {
   administrador: {
     label: "Administrador del sistema",
@@ -104,6 +119,7 @@ const actorPermissions = {
   }
 };
 
+// Estado global de la aplicación: usuario en sesión y datos cargados desde la API.
 let currentUser = null;
 let flights = [];
 let alerts = [];
@@ -120,6 +136,7 @@ let liveOpsTimer = null;
 let departureQueueTimer = null;
 let liveOpsBusy = false;
 
+// Color del badge de cada estado de vuelo (semáforo: ok = verde, warn = ámbar, bad = rojo).
 const statusClass = {
   "En hora": "ok",
   "Embarcando": "warn",
@@ -131,6 +148,10 @@ const statusClass = {
 
 const toast = document.getElementById("toast");
 
+/**
+ * Muestra una notificación breve. Los errores se anuncian como alerta (aria-live assertive)
+ * y el resto como estado (polite), para que los lectores de pantalla los lean (WCAG 4.1.3).
+ */
 function showToast(message, isError = false) {
   const hasError = isError || /error|no se pudo|incorrect|falló|invalido/i.test(message);
   toast.setAttribute("role", hasError ? "alert" : "status");
@@ -143,6 +164,10 @@ function showToast(message, isError = false) {
   setTimeout(() => toast.classList.remove("show"), 2600);
 }
 
+/**
+ * Escapa los caracteres especiales de HTML. Todo dato que viene de la API pasa por aquí
+ * antes de insertarse con innerHTML, lo que evita ataques XSS.
+ */
 function escapeHtml(value) {
   return String(value ?? "")
     .replaceAll("&", "&amp;")
@@ -152,6 +177,8 @@ function escapeHtml(value) {
     .replaceAll("'", "&#039;");
 }
 
+// Política de contraseñas mostrada al usuario. Debe coincidir con la que valida el servidor
+// en lib/access-control.mjs.
 const PASSWORD_REQUIREMENTS = [
   { label: "10 a 72 caracteres", test: value => value.length >= 10 && value.length <= 72 },
   { label: "Una letra mayúscula", test: value => /[A-Z]/.test(value) },
@@ -161,11 +188,13 @@ const PASSWORD_REQUIREMENTS = [
   { label: "Sin espacios", test: value => !/\s/.test(value) }
 ];
 
+/** Devuelve la lista de requisitos de la política que la contraseña todavía no cumple. */
 function passwordPolicyIssues(value) {
   const password = String(value || "");
   return PASSWORD_REQUIREMENTS.filter(rule => !rule.test(password)).map(rule => rule.label);
 }
 
+/** Pinta la lista de requisitos y marca en verde los que ya se cumplen mientras el usuario escribe. */
 function renderPasswordPolicy(inputId, listId) {
   const input = document.getElementById(inputId);
   const list = document.getElementById(listId);
@@ -176,6 +205,7 @@ function renderPasswordPolicy(inputId, listId) {
   ).join("");
 }
 
+/** Conecta el botón Mostrar/Ocultar contraseña y actualiza su aria-label para lectores de pantalla. */
 function setupPasswordVisibility(buttonId, inputIds) {
   const button = document.getElementById(buttonId);
   const inputs = inputIds.map(id => document.getElementById(id)).filter(Boolean);
@@ -190,6 +220,10 @@ function setupPasswordVisibility(buttonId, inputIds) {
 
 let loginLockTimer = null;
 
+/**
+ * Límite de intentos: tras la respuesta 429 del servidor, deshabilita el botón de ingreso
+ * y muestra una cuenta regresiva hasta que termina el bloqueo.
+ */
 function setLoginLock(seconds) {
   clearInterval(loginLockTimer);
   const button = document.getElementById("loginSubmitButton");
@@ -226,16 +260,19 @@ document.getElementById("profilePassword").addEventListener("input", () => rende
 renderPasswordPolicy("registerPassword", "registerPasswordPolicy");
 renderPasswordPolicy("profilePassword", "profilePasswordPolicy");
 
+/** Iniciales del usuario para el avatar (por ejemplo, "AC"). */
 function initials(user) {
   return `${user?.nombre?.[0] || ""}${user?.apellido?.[0] || ""}`.toUpperCase() || "US";
 }
 
+// Áreas que se ofrecen en el formulario de registro según el rol elegido.
 const AREAS_BY_ROLE = {
   "Operador": ["Operaciones aeroportuarias", "Plataforma", "Rampa"],
   "Supervisor": ["Operaciones aeroportuarias", "Torre de control", "Seguridad aeroportuaria"],
   "Administrador": ["Torre de control", "Gerencia", "Sistemas"]
 };
 
+/** Rellena el selector de áreas del registro según el rol seleccionado. */
 function populateRegisterAreas() {
   const roleSelect = document.getElementById("registerRole");
   const areaSelect = document.getElementById("registerArea");
@@ -248,6 +285,7 @@ function populateRegisterAreas() {
 document.getElementById("registerRole").addEventListener("change", populateRegisterAreas);
 populateRegisterAreas();
 
+/** Muestra la pantalla de acceso con la pestaña de inicio de sesión o la de registro. */
 function showAuth(mode = "login") {
   document.getElementById("authScreen").classList.remove("hidden");
   document.getElementById("appShell").classList.add("hidden");
@@ -267,11 +305,16 @@ function showAuth(mode = "login") {
   showRegister.setAttribute("tabindex", isLogin ? "-1" : "0");
 }
 
+/** Oculta la pantalla de acceso y muestra la aplicación principal. */
 function showApp() {
   document.getElementById("authScreen").classList.add("hidden");
   document.getElementById("appShell").classList.remove("hidden");
 }
 
+/**
+ * Traduce rol + área del usuario a uno de los cinco perfiles de permisos:
+ * administrador, gerencia, supervisor, torre u operador.
+ */
 function actorKey(user = currentUser) {
       const area = String(user?.area || "").toLowerCase();
       const role = String(user?.rol || "").toLowerCase();
@@ -286,18 +329,22 @@ function actorKey(user = currentUser) {
       return "operador";
     }
 
+/** Permisos del usuario en sesión (si no se reconoce el perfil, los de operador). */
 function currentPermissions() {
       return actorPermissions[actorKey()] || actorPermissions.operador;
     }
 
+/** Indica si el perfil actual puede ejecutar una acción (por ejemplo, "createFlight"). */
 function canUse(action) {
       return currentPermissions().actions.includes(action);
     }
 
+/** Indica si el perfil actual puede abrir una vista del menú. */
 function canView(id) {
       return currentPermissions().views.includes(id);
     }
 
+/** Oculta las opciones del menú y los botones que el perfil actual no puede usar. */
 function applyPermissions() {
       const permissions = currentPermissions();
       document.querySelectorAll("nav button[data-view]").forEach(btn => {
@@ -310,6 +357,7 @@ function applyPermissions() {
       document.getElementById("profileMeta").textContent = `${permissions.label} · ${currentUser.area}`;
     }
 
+/** Copia los datos del usuario en sesión a la barra lateral y al formulario de perfil. */
 function updateUserUI() {
   if (!currentUser) return;
   const fullName = `${currentUser.nombre} ${currentUser.apellido}`;
@@ -331,6 +379,10 @@ function updateUserUI() {
   renderPasswordPolicy("profilePassword", "profilePasswordPolicy");
 }
 
+/**
+ * Arranca la sesión en la interfaz: guarda el usuario, aplica permisos, carga los datos
+ * de la API, pinta todas las vistas e inicia la simulación de operaciones en vivo.
+ */
 async function startSession(user) {
   currentUser = user;
   updateUserUI();
@@ -342,6 +394,7 @@ async function startSession(user) {
   setView("dashboard");
 }
 
+/** Cambia la vista visible. Si el perfil no tiene acceso a ella, vuelve al panel de control. */
 function setView(id) {
       if (!canView(id)) {
         showToast("Tu perfil no tiene acceso a esta función.");
@@ -355,14 +408,20 @@ function setView(id) {
       syncTowerSimulator();
       if (id === "trafico") refreshTowerSource();
     }
+/**
+ * Hash numérico simple de un texto. Sirve para que los datos simulados de un vuelo
+ * (aeronave, demora, etc.) salgan siempre iguales para el mismo vuelo.
+ */
 function hashText(value) {
   return String(value || "").split("").reduce((total, char) => ((total * 31) + char.charCodeAt(0)) >>> 0, 7);
 }
 
+/** Elige un elemento de la lista de forma determinista a partir de la semilla. */
 function pickSeeded(list, seed) {
   return list[Math.abs(seed) % list.length];
 }
 
+/** Suma minutos a una hora "HH:MM" y devuelve la nueva hora en el mismo formato. */
 function formatTimeOffset(timeText, minutes) {
   const [hours = 0, mins = 0] = String(timeText || "00:00").split(":").map(Number);
   const date = new Date();
@@ -370,22 +429,29 @@ function formatTimeOffset(timeText, minutes) {
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 }
 
+/** Convierte una hora "HH:MM" a minutos desde la medianoche. */
 function minutesFromTime(timeText) {
   const [hours = 0, mins = 0] = String(timeText || "00:00").split(":").map(Number);
   return (hours * 60) + mins;
 }
 
+/** Minutos transcurridos del día actual. */
 function currentMinutesOfDay() {
   const now = new Date();
   return (now.getHours() * 60) + now.getMinutes();
 }
 
+/** Indica si el vuelo es una salida (por su tipo o porque la ruta parte de Lima). */
 function isDepartureFlight(flight) {
   const type = String(flight.tipo || "").toLowerCase();
   const route = String(flight.ruta || "").toLowerCase();
   return type.includes("salida") || route.startsWith("lima") || route.includes("lim) -");
 }
 
+/**
+ * Duración estimada del vuelo en minutos: de 55 a 124 para rutas nacionales y de 190 a 659
+ * para internacionales. Se calcula con el hash del vuelo para que sea estable.
+ */
 function estimatedFlightDuration(flight) {
   const seed = hashText(`${flight.codigo}-${flight.ruta}`);
   const route = String(flight.ruta || "");
@@ -395,12 +461,14 @@ function estimatedFlightDuration(flight) {
   return isDomestic ? 55 + (seed % 70) : 190 + (seed % 470);
 }
 
+/** Hora de salida programada y hora de llegada estimada del vuelo. */
 function flightTimes(flight) {
   const departure = flight.hora || currentFlightTime?.() || "00:00";
   const arrival = formatTimeOffset(departure, estimatedFlightDuration(flight));
   return { departure, arrival };
 }
 
+/** Motivo de demora simulado (siempre el mismo para el mismo vuelo y estado). */
 function flightDelayReason(flight) {
   const reasons = [
     "demora por separación de tráfico en aproximación",
@@ -413,6 +481,11 @@ function flightDelayReason(flight) {
   return pickSeeded(reasons, hashText(`${flight.codigo}-${flight.estado}-${flight.ruta}`));
 }
 
+/**
+ * Estado operacional que se muestra en pantalla. Para las salidas se recalcula con la hora
+ * actual: "En vuelo" entre la salida y la llegada estimada y "Finalizado" después.
+ * Considera los vuelos nocturnos que cruzan la medianoche.
+ */
 function operationalStatusFor(flight) {
   if (flight.estado === "Finalizado") return "Finalizado";
   if (!isDepartureFlight(flight)) return flight.estado;
@@ -428,6 +501,10 @@ function operationalStatusFor(flight) {
   return flight.estado || "Programado";
 }
 
+/**
+ * Genera la fila HTML de un vuelo. Los botones de acción solo aparecen si el perfil
+ * puede cambiar vuelos; los demás perfiles solo ven la comunicación.
+ */
 function flightRow(flight, full = false) {
   const status = operationalStatusFor(flight);
   const cls = statusClass[status] || "neutral";
@@ -448,6 +525,7 @@ function flightRow(flight, full = false) {
   </tr>`;
 }
 
+/** Separa una ruta "Ciudad (COD) - Ciudad (COD)" en origen y destino, con ciudad y código IATA. */
 function parseFlightRoute(route) {
   const [rawFrom = "Lima (LIM)", rawTo = "Operación aeroportuaria"] = String(route || "").split(" - ");
   const codeFrom = rawFrom.match(/\(([A-Z]{3})\)/)?.[1] || rawFrom.slice(0, 3).toUpperCase();
@@ -462,6 +540,10 @@ function parseFlightRoute(route) {
   };
 }
 
+/**
+ * Arma la ficha simulada del vuelo (aerolínea, aeronave, altitud, velocidad, posición, etc.).
+ * Todos los valores derivan del hash del vuelo, así la ficha no cambia entre aperturas.
+ */
 function buildFlightDetails(flight) {
   const status = operationalStatusFor(flight);
   const seed = hashText(`${flight.codigo}-${flight.ruta}-${flight.hora}`);
@@ -515,10 +597,12 @@ function buildFlightDetails(flight) {
   };
 }
 
+/** Cierra el modal con la ficha del vuelo. */
 function closeFlightDetail() {
   document.getElementById("flightDetailModal")?.classList.remove("show");
 }
 
+/** Abre el modal con la ficha detallada del vuelo seleccionado. */
 function showFlightDetail(id) {
   const flight = flights.find(item => item.id === Number(id));
   if (!flight) return showToast("No se encontró el vuelo seleccionado.");
@@ -588,6 +672,10 @@ function showFlightDetail(id) {
   `;
   document.getElementById("flightDetailModal")?.classList.add("show");
 }
+/**
+ * Pinta las tablas de vuelos activos (4 en el panel y todos en la vista Vuelos) aplicando
+ * el filtro de búsqueda, y actualiza los indicadores de llegadas, salidas y demora.
+ */
 function renderFlights(filter = "") {
   const term = filter.trim().toLowerCase();
   const filtered = flights.filter(f => [f.codigo, f.ruta, f.hora, f.puerta, operationalStatusFor(f), f.tipo].join(" ").toLowerCase().includes(term));
@@ -601,17 +689,24 @@ function renderFlights(filter = "") {
   renderIncomingFlights();
 }
 
+// Capacidad máxima de la simulación: con 30 vuelos activos no se autorizan operaciones nuevas.
 const LIVE_FLIGHT_LIMIT = 30;
 
+/** Solo el Administrador y la Torre de control pueden autorizar llegadas y salidas. */
 function canApproveIncoming() {
   const key = actorKey();
   return key === "administrador" || key === "torre";
 }
 
+/** Cantidad de vuelos que todavía no han finalizado. */
 function activeFlightCount() {
   return flights.filter(flight => operationalStatusFor(flight) !== "Finalizado").length;
 }
 
+/**
+ * Intervalo entre solicitudes simuladas: de 5 minutos con el aeropuerto vacío hasta 20
+ * minutos cuando se acerca al límite de vuelos activos.
+ */
 function liveOpsIntervalMs() {
   const ratio = Math.min(activeFlightCount() / LIVE_FLIGHT_LIMIT, 1);
   const minMinutes = 5;
@@ -620,16 +715,19 @@ function liveOpsIntervalMs() {
   return minutes * 60 * 1000;
 }
 
+/** Texto con los minutos que faltan para la próxima revisión de operaciones. */
 function nextOpsLabel() {
   return `${Math.round(liveOpsIntervalMs() / 60000)} min`;
 }
 
+/** Hora aleatoria entre 15 y 30 minutos a partir de ahora. */
 function futureFlightTime() {
   const now = new Date();
   now.setMinutes(now.getMinutes() + randomBetween(15, 30));
   return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
 }
 
+/** Genera un código de vuelo que no esté en uso entre vuelos, solicitudes ni cola de salidas. */
 function uniqueLiveFlightCode() {
   const used = new Set([...flights.map(f => String(f.codigo || "").toUpperCase()), ...incomingFlights.map(f => String(f.codigo || "").toUpperCase()), ...departureQueue.map(f => String(f.codigo || "").toUpperCase())]);
   let code = "";
@@ -642,6 +740,7 @@ function uniqueLiveFlightCode() {
   return code;
 }
 
+/** Elige al azar una ciudad nacional o internacional con su código IATA. */
 function randomDestination() {
   const cities = [
     ["Cusco", "CUZ"], ["Arequipa", "AQP"], ["Trujillo", "TRU"], ["Piura", "PIU"], ["Iquitos", "IQT"],
@@ -652,6 +751,7 @@ function randomDestination() {
   return cities[randomBetween(0, cities.length - 1)];
 }
 
+/** Crea una solicitud simulada de llegada o salida (aproximadamente 55 % llegadas) desde o hacia Lima. */
 function generateFlightRequest(reason = "Rotación automática") {
   const [city, code] = randomDestination();
   const tipo = Math.random() > 0.45 ? "Llegada" : "Salida";
@@ -668,10 +768,15 @@ function generateFlightRequest(reason = "Rotación automática") {
   };
 }
 
+/** Tiempo de escala en tierra del avión: 15, 20 o 30 minutos. */
 function departureScaleMinutes(flight) {
   return [15, 20, 30][hashText(`${flight.codigo}-${flight.ruta}`) % 3];
 }
 
+/**
+ * Rotación de aeronaves: cuando se confirma una llegada, agenda la salida del mismo avión
+ * después de su escala. La solicitud se guarda en MySQL para no perderla al recargar.
+ */
 async function scheduleDepartureFromArrival(flight) {
   if (!flight || String(flight.tipo || "").toLowerCase() !== "llegada") return;
   const alreadyVisible = incomingFlights.some(item => item.sourceArrival === flight.codigo);
@@ -708,6 +813,7 @@ async function scheduleDepartureFromArrival(flight) {
   scheduleDepartureQueueCheck();
 }
 
+/** Revisa la cola de salidas y pasa a "pendientes de autorización" las que ya cumplieron su escala. */
 function checkDepartureQueue() {
   const now = Date.now();
   const ready = departureQueue.filter(item => Number(item.dueAt) <= now);
@@ -723,11 +829,16 @@ function checkDepartureQueue() {
   showToast(`${ready.length} solicitud${ready.length === 1 ? "" : "es"} de salida lista${ready.length === 1 ? "" : "s"} para autorización.`);
 }
 
+/** Revisa la cola de salidas ahora y luego cada 30 segundos. */
 function scheduleDepartureQueueCheck() {
   if (departureQueueTimer) clearInterval(departureQueueTimer);
   departureQueueTimer = setInterval(checkDepartureQueue, 30000);
   checkDepartureQueue();
 }
+/**
+ * Agrega una nueva solicitud pendiente. Se respetan dos límites: como máximo 3 solicitudes
+ * a la vez y nunca más de LIVE_FLIGHT_LIMIT vuelos activos.
+ */
 function queueIncomingFlight(reason) {
   if (incomingFlights.length >= 3) return;
   if (activeFlightCount() >= LIVE_FLIGHT_LIMIT) {
@@ -742,6 +853,10 @@ function queueIncomingFlight(reason) {
   showToast(`Nueva ${request.tipo.toLowerCase()} pendiente: ${request.codigo}. Requiere autorización.`);
 }
 
+/**
+ * Pinta el panel de solicitudes pendientes. Los botones Autorizar y Rechazar solo
+ * aparecen para Administrador y Torre; el resto ve "Esperando Admin/Torre".
+ */
 function renderIncomingFlights() {
   const panel = document.getElementById("incomingPanel");
   const list = document.getElementById("incomingList");
@@ -766,6 +881,10 @@ function renderIncomingFlights() {
   }).join("");
 }
 
+/**
+ * Marca un vuelo como Finalizado. Si era una llegada, agenda la salida de rotación;
+ * si era una salida, genera una nueva solicitud para mantener el flujo de operaciones.
+ */
 async function markOfficialDeparture(id, reason = "Salida oficial registrada") {
   const flight = flights.find(item => item.id === Number(id));
   if (!flight || flight.estado === "Finalizado") return;
@@ -787,6 +906,10 @@ async function markOfficialDeparture(id, reason = "Salida oficial registrada") {
   renderAll();
 }
 
+/**
+ * Autoriza una solicitud: la registra como vuelo real en MySQL y cierra la solicitud.
+ * Se valida el perfil y el límite de vuelos activos antes de enviarla.
+ */
 async function approveIncomingFlight(tempId) {
   if (!canApproveIncoming()) return showToast("Solo Administrador o Torre de control pueden autorizar operaciones.");
   if (activeFlightCount() >= LIVE_FLIGHT_LIMIT) return showToast(`No se puede autorizar: límite de ${LIVE_FLIGHT_LIMIT} vuelos activos alcanzado.`);
@@ -814,6 +937,7 @@ async function approveIncomingFlight(tempId) {
   scheduleNextLiveOps();
 }
 
+/** Rechaza una solicitud: la marca como "Rechazada" en MySQL y la quita del panel. */
 async function rejectIncomingFlight(tempId) {
   const incoming = incomingFlights.find(flight => flight.tempId === tempId);
   if (incoming?.requestId) await fetch(`/api/solicitudes/${incoming.requestId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ estado: "Rechazada" }) });
@@ -823,6 +947,10 @@ async function rejectIncomingFlight(tempId) {
   scheduleNextLiveOps();
 }
 
+/**
+ * Ciclo de operaciones en vivo. Si hay capacidad, genera una solicitud nueva; si se llegó
+ * al límite, libera un vuelo activo. No actúa mientras haya solicitudes sin atender.
+ */
 async function liveOpsTick() {
   if (!currentUser || liveOpsBusy || incomingFlights.length) return scheduleNextLiveOps();
   liveOpsBusy = true;
@@ -840,12 +968,14 @@ async function liveOpsTick() {
   }
 }
 
+/** Programa el próximo ciclo de operaciones según la carga actual. */
 function scheduleNextLiveOps() {
   if (liveOpsTimer) clearTimeout(liveOpsTimer);
   liveOpsTimer = setTimeout(liveOpsTick, liveOpsIntervalMs());
   renderIncomingFlights();
 }
 
+/** Inicia la simulación (una sola vez por sesión): la primera solicitud llega a los 30 segundos. */
 function startLiveOpsLoop() {
   if (liveOpsTimer) return;
   scheduleDepartureQueueCheck();
@@ -854,10 +984,15 @@ function startLiveOpsLoop() {
     scheduleNextLiveOps();
   }, 30000);
 }
+/** Indica si la torre ya aplicó la recomendación meteorológica. */
 function towerWeatherApplied() {
   return roleActions.some(item => String(item.actor || "").toLowerCase() === "torre" && String(item.tipo || "").toUpperCase() === "TOWER_WEATHER");
 }
 
+/**
+ * Datos meteorológicos simulados (viento, visibilidad y pista sugerida) según los retrasos
+ * y la cantidad de vuelos activos.
+ */
 function towerWeatherData() {
   const delayed = flights.filter(f => f.estado === "Retrasado").length;
   const active = flights.filter(f => f.estado !== "Finalizado").length;
@@ -871,6 +1006,10 @@ function towerWeatherData() {
   };
 }
 
+/**
+ * Pinta la ocupación estimada de terminales y zona de carga. Si la torre aplicó la
+ * recomendación meteorológica, la ocupación baja 7 puntos y se prioriza la pista 01.
+ */
 function renderCapacity() {
   const activeFlights = flights.filter(f => f.estado !== "Finalizado").length;
   const delayed = flights.filter(f => f.estado === "Retrasado").length;
@@ -889,6 +1028,7 @@ function renderCapacity() {
     </div>
   `).join("") + (weather.applied ? `<div class="alert" data-dyn-style="margin-top:14px"><strong>Recomendacion meteorologica activa</strong><p>${escapeHtml(weather.note)}</p></div>` : "");
 }
+/** Agrupa los vuelos por turno: mañana (antes de las 15:00), tarde (15:00-18:59) y noche. */
 function renderProgramacion() {
   const groups = {
     morningList: flights.filter(f => parseInt(f.hora) < 15),
@@ -902,6 +1042,7 @@ function renderProgramacion() {
   });
 }
 
+/** Pinta las tareas activas del turno y la asignación de pistas y puertas a los vuelos. */
 function renderActiveProgramacion() {
   const activeTasks = [
     ["Embarque de pasajeros", flights[1]?.codigo || "AVA240", "Puerta A-04", "En progreso", "warn"],
@@ -926,6 +1067,10 @@ function renderActiveProgramacion() {
 }
 
 
+/**
+ * Envía los vuelos activos al radar de superficie (iframe) con postMessage,
+ * restringido al mismo origen para que ningún otro sitio reciba los datos.
+ */
 function syncTowerSimulator() {
   const frame = document.getElementById("towerSimulatorFrame");
   if (!frame?.contentWindow) return;
@@ -944,6 +1089,7 @@ function syncTowerSimulator() {
     type: "AEROCONTROL_FLIGHTS", flights: payload
   }, location.origin);
 }
+/** Vuelve a pedir los vuelos a la API y actualiza tablas y radar (se ejecuta cada 15 s). */
 async function refreshTowerSource() {
   if (!currentUser) return;
   try {
@@ -956,6 +1102,8 @@ async function refreshTowerSource() {
     console.warn("No se pudo refrescar la fuente del radar", error);
   }
 }
+// Mensajes que llegan del radar. Solo se aceptan si vienen del iframe propio y del mismo origen:
+// aviso de radar listo, alto del contenido y contadores de pista y plataforma.
 window.addEventListener("message", event => {
   const frame = document.getElementById("towerSimulatorFrame");
   if (event.source !== frame?.contentWindow || event.origin !== location.origin) return;
@@ -970,6 +1118,7 @@ window.addEventListener("message", event => {
   document.getElementById("runwayStat").textContent = Math.max(0, stats.runway);
   document.getElementById("platformStat").textContent = Math.max(0, stats.stands);
 });
+/** Pinta la vista de tráfico (retrasos y lista de seguimiento) y sincroniza el radar. */
 function renderTraffic() {
   const runwayStat = document.getElementById("runwayStat");
   const platformStat = document.getElementById("platformStat");
@@ -983,6 +1132,10 @@ function renderTraffic() {
   syncTowerSimulator();
 }
 
+/**
+ * Pinta pistas, puertas y equipos agrupados por tipo. Si la API no devolvió recursos se
+ * muestran datos de contingencia sin edición. Cada tipo solo ofrece los estados que le corresponden.
+ */
 function renderResources() {
   const source = resources.length ? resources : [
     { id: 0, tipo: "Pista", codigo: "Pista 01", estado: "Disponible", detalle: "Habilitada para llegadas y salidas programadas." },
@@ -1031,6 +1184,7 @@ function renderResources() {
   `).join("");
 }
 
+// Tipos de reporte disponibles en el editor.
 const reportTypeOptions = [
   "Operacional",
   "Incidencias operativas",
@@ -1046,6 +1200,7 @@ const reportTypeOptions = [
 
 
 
+// Títulos sugeridos para cada tipo de reporte.
 const reportTitleOptions = {
   "Operacional": ["Reporte diario de vuelos", "Resumen operativo por turno", "Estado general de operaciones", "Consolidado de llegadas y salidas"],
   "Incidencias operativas": ["Reporte de incidencias abiertas", "Seguimiento de incidencias críticas", "Incidencias por prioridad y responsable", "Cierre de incidencias operativas"],
@@ -1059,11 +1214,13 @@ const reportTitleOptions = {
   "Control de tráfico aéreo": ["Reporte de tráfico aéreo activo", "Movimientos en pista y plataforma", "Seguimiento de aproximaciones y salidas", "Coordinación con torre de control"]
 };
 
+/** Títulos del tipo elegido. Si el reporte tiene un título propio, se conserva al inicio de la lista. */
 function reportTitleOptionsFor(type, selected = "") {
   const list = reportTitleOptions[type] || ["Reporte operacional general"];
   return selected && !list.includes(selected) ? [selected, ...list] : list;
 }
 
+/** Contenido sugerido del reporte, calculado con los datos actuales de vuelos, incidencias y recursos. */
 function reportDescriptionFor(type, title) {
   const active = flights.filter(f => f.estado !== "Finalizado").length;
   const completed = flights.filter(f => f.estado === "Finalizado").length;
@@ -1081,6 +1238,7 @@ function reportDescriptionFor(type, title) {
   return flights.length + " vuelos monitoreados, " + completed + " finalizados y " + delayed + " con retraso.";
 }
 
+/** Color del badge según el tipo de reporte. */
 function reportBadgeClass(type) {
   if (/incidencia|riesgo|seguridad|acceso/i.test(type)) return "warn";
   if (/auditor/i.test(type)) return "neutral";
@@ -1088,6 +1246,7 @@ function reportBadgeClass(type) {
   return "ok";
 }
 
+/** Reportes base que se muestran mientras MySQL todavía no tiene reportes guardados. */
 function getReportItems() {
   const today = new Date().toLocaleDateString("es-PE", { day: "2-digit", month: "short", year: "numeric" });
   const completed = flights.filter(f => f.estado === "Finalizado").length;
@@ -1106,10 +1265,12 @@ function getReportItems() {
   ];
 }
 
+/** Identificador estable del reporte: su id o la combinación tipo|título|fecha. */
 function reportIdentity(report) {
   return String(report.id || `${report.type || ""}|${report.title || ""}|${report.date || ""}`);
 }
 
+/** Convierte un reporte de la API (campos en español) al formato que usa la interfaz. */
 function normalizeReportFromApi(report) {
   const dateInput = report.fecha_generacion || report.dateInput || new Date().toISOString().slice(0, 10);
   return {
@@ -1124,11 +1285,13 @@ function normalizeReportFromApi(report) {
   };
 }
 
+/** Reportes a mostrar: los de MySQL si existen; si no, los reportes base. */
 function getAllReportItems() {
   if (generatedReports.length) return generatedReports.map(normalizeReportFromApi);
   return getReportItems().map((report, baseIndex) => ({ ...report, source: "base", baseIndex, key: reportIdentity(report) }));
 }
 
+/** Elimina un reporte. Si está en MySQL se hace la eliminación lógica en el servidor. */
 async function deleteReport(id) {
   if (!canUse("generateReport")) return showToast("Tu perfil no puede eliminar reportes.");
   const index = Number(id);
@@ -1148,6 +1311,7 @@ async function deleteReport(id) {
   showToast(`Reporte eliminado: ${report.title}`);
 }
 
+/** Pinta los indicadores de la vista Reportes y la lista de reportes con sus acciones. */
 function renderReports() {
   const completed = flights.filter(f => f.estado === "Finalizado").length;
   const openIncidents = metrics.incidencias ?? alerts.length ?? 0;
@@ -1174,11 +1338,13 @@ function renderReports() {
   }).join("");
 }
 
+/** Devuelve la fecha en formato AAAA-MM-DD para un input date; si no es válida, la de hoy. */
 function toDateInputValue(dateText) {
   if (/^\d{4}-\d{2}-\d{2}$/.test(String(dateText || ""))) return dateText;
   return new Date().toISOString().slice(0, 10);
 }
 
+/** Formatea una fecha AAAA-MM-DD en español de Perú (por ejemplo, 28 nov. 2026). */
 function formatReportDate(dateValue) {
   if (!dateValue) return new Date().toLocaleDateString("es-PE", { day: "2-digit", month: "short", year: "numeric" });
   const parsed = new Date(`${dateValue}T00:00:00`);
@@ -1186,10 +1352,12 @@ function formatReportDate(dateValue) {
   return parsed.toLocaleDateString("es-PE", { day: "2-digit", month: "short", year: "numeric" });
 }
 
+/** Cierra el editor de reportes. */
 function closeReportEditor() {
   document.getElementById("reportEditorBackdrop")?.remove();
 }
 
+/** Abre el editor para generar un reporte nuevo con valores sugeridos. */
 function createReport() {
   if (!canUse("generateReport")) return showToast("Tu perfil no puede generar reportes.");
   const type = reportTypeOptions[0];
@@ -1207,6 +1375,7 @@ function createReport() {
   });
 }
 
+/** Abre el editor con los datos del reporte seleccionado. */
 function editReport(id) {
   if (!canUse("generateReport")) return showToast("Tu perfil no puede editar reportes.");
   const index = Number(id);
@@ -1217,6 +1386,10 @@ function editReport(id) {
   openReportEditor({ mode: "edit", index, current });
 }
 
+/**
+ * Construye el editor de reportes (diálogo modal). Al cambiar el tipo o el título se
+ * recalcula el contenido sugerido; al guardar se envía a MySQL (POST crea, PATCH edita).
+ */
 function openReportEditor({ mode, index, current }) {
   const isCreate = mode === "create";
   const currentDateInput = current.dateInput || toDateInputValue(current.date);
@@ -1299,10 +1472,15 @@ function openReportEditor({ mode, index, current }) {
     showToast(isCreate ? "Reporte creado y guardado en MySQL." : "Reporte actualizado en MySQL.");
   });
 }
+/** Solo el perfil Administrador puede consultar y modificar usuarios. */
 function canManageUsers() {
   return actorKey() === "administrador";
 }
 
+/**
+ * Pinta la lista de usuarios con el interruptor Enable (pedido en la T2). El interruptor
+ * se deshabilita para la propia cuenta, porque nadie puede deshabilitarse a sí mismo.
+ */
 function renderUsers() {
   const container = document.getElementById("usersList");
   if (!container) return;
@@ -1350,6 +1528,7 @@ function renderUsers() {
   }
 }
 
+/** Carga los usuarios desde la API; para perfiles sin permiso deja la lista vacía. */
 async function loadUsers() {
   if (!canManageUsers()) {
     users = [];
@@ -1366,6 +1545,7 @@ async function loadUsers() {
   renderUsers();
 }
 
+/** Edita los datos de un usuario con cuadros de diálogo y los guarda en la API. */
 async function editUser(id) {
   if (!canManageUsers()) return showToast("Tu perfil no puede modificar usuarios.");
   const user = users.find(item => item.id === Number(id));
@@ -1403,6 +1583,10 @@ async function editUser(id) {
   showToast(`Usuario ${result.nombre} ${result.apellido} actualizado.`);
 }
 
+/**
+ * Habilita o deshabilita el acceso de un usuario. Al deshabilitarlo, el servidor cierra
+ * sus sesiones abiertas al instante. Si falla, se recarga la lista para revertir el interruptor.
+ */
 async function setUserEnabled(id, enabled) {
   if (!canManageUsers()) return showToast("Tu perfil no puede cambiar el acceso de usuarios.");
   const user = users.find(item => item.id === Number(id));
@@ -1431,6 +1615,7 @@ async function setUserEnabled(id, enabled) {
 }
 
 
+// Mensajes predefinidos de la torre para la comunicación con las aeronaves.
 const towerMessageOptions = [
   "Confirme posición y nivel de vuelo actual.",
   "Reporte motivo de demora y tiempo estimado de recuperación.",
@@ -1442,6 +1627,7 @@ const towerMessageOptions = [
   "Espere separación por tráfico en pista principal."
 ];
 
+/** Respuesta simulada del piloto según el mensaje de la torre y el estado del vuelo. */
 function pilotResponseFor(flight, message) {
   const status = operationalStatusFor(flight);
   const detail = buildFlightDetails(flight);
@@ -1470,10 +1656,12 @@ function pilotResponseFor(flight, message) {
   return `${base} Posición operacional actual: ${status}; salida ${detail.scheduled}, llegada estimada ${detail.estimated}.`;
 }
 
+/** Cierra el modal de comunicación torre-avión. */
 function closeFlightComms() {
   document.getElementById("flightCommsModal")?.remove();
 }
 
+/** Abre la comunicación torre-avión: el usuario elige un mensaje y ve la respuesta del piloto. */
 function openFlightComms(id) {
   const flight = flights.find(item => item.id === Number(id));
   if (!flight) return showToast("No se encontró el vuelo para comunicación.");
@@ -1526,10 +1714,15 @@ function openFlightComms(id) {
 }
 
 
+/** Últimas 5 acciones registradas por un perfil. */
 function recentRoleActions(actor = actorKey()) {
   return roleActions.filter(item => String(item.actor || "").toLowerCase() === actor).slice(0, 5);
 }
 
+/**
+ * Registra una acción de las herramientas de rol en el servidor y recarga la lista.
+ * El servidor ignora el rol enviado por el cliente y usa el de la sesión.
+ */
 async function logRoleAction(tipo, detalle, datos = {}) {
   const response = await fetch("/api/role-tools", {
     method: "POST",
@@ -1540,12 +1733,17 @@ async function logRoleAction(tipo, detalle, datos = {}) {
   roleActions = await fetch("/api/role-tools").then(response => response.ok ? response.json() : []);
 }
 
+/** HTML con las acciones recientes de un perfil y su hora. */
 function roleToolRecentHtml(actor = actorKey()) {
   const rows = recentRoleActions(actor);
   if (!rows.length) return '<p>Aun no hay acciones recientes para este rol.</p>';
   return rows.map(item => `<div class="timeline-item"><span>${escapeHtml(item.detalle)}</span><strong>${new Date(item.creado_en).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" })}</strong></div>`).join("");
 }
 
+/**
+ * Detección automática de conflictos (Safety): crítico si dos vuelos activos comparten
+ * puerta, precaución si hay un vuelo retrasado y normal en otro caso.
+ */
 function towerConflictState() {
   const active = flights.filter(f => f.estado !== "Finalizado");
   const sameGate = active.find((flight, index) => active.some((other, otherIndex) => otherIndex !== index && other.puerta === flight.puerta));
@@ -1555,9 +1753,15 @@ function towerConflictState() {
   return { level: "Normal", badge: "ok", text: "Sin conflicto critico detectado. Separacion operacional estable.", action: "Continuar monitoreo automatico." };
 }
 
+/** Texto resumido del estado de conflictos para la herramienta de torre. */
 function conflictSummary() {
   return towerConflictState().text;
 }
+/**
+ * Pinta las herramientas propias de cada perfil: checklist y reportes por ubicación
+ * (operador), carga y escalamiento (supervisor), conflictos, frecuencia y clima (torre),
+ * indicadores y exportación (gerencia) y auditoría y usuarios (administrador).
+ */
 function renderRoleTools() {
   const panel = document.getElementById("roleToolsPanel");
   const body = document.getElementById("roleToolsBody");
@@ -1689,6 +1893,10 @@ function renderRoleTools() {
     </div>`;
 }
 
+/**
+ * Ejecuta la acción de una herramienta de rol y la registra en la auditoría.
+ * La exportación regulatoria también crea un reporte en MySQL.
+ */
 async function handleRoleToolAction(action, value) {
   if (!action) return;
   let detail = value || "Accion operacional registrada";
@@ -1716,6 +1924,7 @@ async function handleRoleToolAction(action, value) {
   showToast(detail);
 }
 
+/** Registra una incidencia de prioridad alta en la ubicación tocada en el mapa del operador. */
 async function reportRoleIncident(place) {
   const response = await fetch("/api/incidencias", {
     method: "POST",
@@ -1728,6 +1937,11 @@ async function reportRoleIncident(place) {
   renderAll();
   showToast(`Incidencia registrada en ${place}.`);
 }
+/**
+ * Carga en paralelo todos los datos de la API. Vuelos, incidencias, recursos y métricas son
+ * obligatorios; reportes, solicitudes y acciones de rol son opcionales y quedan vacíos
+ * si la API los niega (por ejemplo, reportes para un perfil sin permiso).
+ */
 async function loadData() {
   const [flightResponse, incidentResponse, resourceResponse, metricResponse, reportResponse, requestResponse, roleActionResponse] = await Promise.all([
     fetch("/api/vuelos"),
@@ -1762,6 +1976,7 @@ async function loadData() {
   })) : [];
 }
 
+/** Vuelve a pintar todas las vistas con los datos cargados. */
 function renderAll() {
   renderFlights(document.getElementById("globalSearch").value);
   renderCapacity();
@@ -1772,19 +1987,23 @@ function renderAll() {
   renderReports();
 }
 
+/** Entero aleatorio entre min y max, ambos incluidos. */
 function randomBetween(min, max) {
   return Math.floor(Math.random() * (max - min + 1)) + min;
 }
 
+/** Actualiza la fecha y la hora de Lima (GMT-5) en la cabecera. */
 function updateClock() {
   const now = new Date();
   document.getElementById("dateText").textContent = now.toLocaleDateString("es-PE", { day: "2-digit", month: "short", year: "numeric" }).toUpperCase();
   document.getElementById("timeText").textContent = now.toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) + " GMT-5";
 }
 
+// Navegación: cada botón del menú abre su vista.
 document.querySelectorAll("nav button").forEach(btn => btn.addEventListener("click", () => setView(btn.dataset.view)));
 document.querySelectorAll("[data-view-jump]").forEach(btn => btn.addEventListener("click", () => setView(btn.dataset.viewJump)));
 
+/** Ejecuta la búsqueda global, abre la vista Vuelos e informa cuántos vuelos coinciden. */
 function executeFlightSearch() {
   const input = document.getElementById("globalSearch");
   const term = input.value.trim().toLowerCase();
@@ -1795,6 +2014,7 @@ function executeFlightSearch() {
       .join(" ").toLowerCase().includes(term));
   showToast(term ? `${matches.length} vuelo${matches.length === 1 ? "" : "s"} encontrado${matches.length === 1 ? "" : "s"}.` : "Mostrando todos los vuelos activos.");
 }
+// Búsqueda: filtra mientras se escribe y busca al presionar Enter o el botón.
 document.getElementById("globalSearch").addEventListener("input", event => renderFlights(event.target.value));
 document.getElementById("globalSearch").addEventListener("keydown", event => {
   if (event.key === "Enter") executeFlightSearch();
@@ -1811,6 +2031,7 @@ document.getElementById("refreshUsers")?.addEventListener("click", async () => {
   showToast("Lista de usuarios actualizada.");
 });
 
+// Botón "Simular incidencia": registra una incidencia de prueba de prioridad alta.
 document.getElementById("simulateIncident").addEventListener("click", async () => {
   if (!canUse("simulateIncident")) return showToast("Tu perfil no puede simular incidencias.");
   const response = await fetch("/api/incidencias", {
@@ -1825,13 +2046,17 @@ document.getElementById("simulateIncident").addEventListener("click", async () =
 });
 
 document.getElementById("towerSimulatorFrame")?.addEventListener("load", syncTowerSimulator);
+// El radar se alimenta de la API cada 15 segundos.
 setInterval(refreshTowerSource, 15000);
 
+// Interruptor Enable de cada usuario.
 document.addEventListener("change", event => {
   const toggle = event.target.closest("[data-toggle-user]");
   if (toggle) setUserEnabled(toggle.dataset.toggleUser, toggle.checked);
 });
 
+// Delegación de eventos: un solo listener atiende los botones de las listas generadas
+// dinámicamente, identificados por sus atributos data-* (data-edit-user, data-open-comms, etc.).
 document.addEventListener("click", async event => {
   const editUserBtn = event.target.closest("[data-edit-user]");
   if (editUserBtn) return editUser(editUserBtn.dataset.editUser);
@@ -1910,6 +2135,7 @@ document.addEventListener("click", async event => {
   if (!id) return;
   if (!canUse("changeFlight")) return showToast("Tu perfil no puede cambiar estados de vuelo.");
   const flight = flights.find(f => f.id === id);
+  // Botón "Cambiar estado": pasa el vuelo al siguiente estado del ciclo.
   const order = ["Programado", "Embarcando", "En hora", "En vuelo", "Retrasado", "Finalizado"];
   const estado = order[(order.indexOf(flight.estado) + 1) % order.length];
   const response = await fetch(`/api/vuelos/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ estado }) });
@@ -1919,13 +2145,16 @@ document.addEventListener("click", async event => {
   showToast(`Estado de ${flight.codigo} actualizado a ${estado}.`);
 });
 
+// --- Registro de vuelos (modal) ---
 const modal = document.getElementById("flightModal");
 
+/** Hora actual en formato HH:MM. */
 function currentFlightTime() {
   const now = new Date();
   return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
 }
 
+/** Genera un código de vuelo que todavía no esté registrado (máximo 100 intentos). */
 function generateUniqueFlightCode() {
   const usedCodes = new Set(flights.map(flight => String(flight.codigo || "").toUpperCase()));
   let code = "";
@@ -1939,16 +2168,19 @@ function generateUniqueFlightCode() {
   return code;
 }
 
+/** Sugiere la primera puerta libre; si todas están ocupadas, una al azar. */
 function generateGateCode() {
   const gates = ["A-04", "B-02", "C-08", "A-09", "C-12", "B-06", "D-03", "P-01"];
   const used = new Set(flights.map(flight => String(flight.puerta || "").toUpperCase()));
   return gates.find(gate => !used.has(gate)) || gates[Math.floor(Math.random() * gates.length)];
 }
 
+/** Fecha actual en formato de Perú para el formulario de vuelo. */
 function currentFlightDate() {
   return new Date().toLocaleDateString("es-PE", { day: "2-digit", month: "short", year: "numeric" });
 }
 
+/** Prellena el formulario con fecha, hora, código único y puerta libre para evitar errores de digitación. */
 function prepareFlightForm() {
   document.getElementById("flightDate").value = currentFlightDate();
   document.getElementById("flightTime").value = currentFlightTime();
@@ -1974,6 +2206,8 @@ modal.addEventListener("click", event => { if (event.target === modal) modal.cla
 
 document.getElementById("clearForm").addEventListener("click", () => { document.getElementById("flightForm").reset(); prepareFlightForm(); });
 
+// Guarda el vuelo en MySQL. El código y la puerta se envían en mayúsculas; el servidor vuelve
+// a validar todos los campos y rechaza códigos duplicados (409).
 document.getElementById("flightForm").addEventListener("submit", async event => {
   event.preventDefault();
   if (!canUse("createFlight")) return showToast("Tu perfil no puede registrar vuelos.");
@@ -1998,6 +2232,7 @@ document.getElementById("flightForm").addEventListener("submit", async event => 
   showToast("Vuelo guardado en la base de datos.");
 });
 
+// Pestañas Iniciar sesión / Registrarse, navegables con las flechas del teclado (WAI-ARIA tabs).
 const showLoginBtn = document.getElementById("showLogin");
 const showRegisterBtn = document.getElementById("showRegister");
 showLoginBtn.addEventListener("click", () => showAuth("login"));
@@ -2018,6 +2253,8 @@ showRegisterBtn.addEventListener("click", () => showAuth("register"));
   });
 });
 
+// Inicio de sesión: la contraseña se cifra antes de enviarse (Punto 8). Si el servidor
+// responde 429, se activa la cuenta regresiva del bloqueo por intentos.
 document.getElementById("loginForm").addEventListener("submit", async event => {
   event.preventDefault();
   const submitButton = document.getElementById("loginSubmitButton");
@@ -2062,6 +2299,7 @@ document.getElementById("loginForm").addEventListener("submit", async event => {
   showToast("Sesión iniciada correctamente.");
 });
 
+// Registro: valida la política de contraseñas y la confirmación antes de cifrar y enviar.
 document.getElementById("registerForm").addEventListener("submit", async event => {
   event.preventDefault();
   const password = document.getElementById("registerPassword").value;
@@ -2098,6 +2336,8 @@ document.getElementById("registerForm").addEventListener("submit", async event =
   showToast("Usuario creado. Ahora inicia sesión.");
 });
 
+// Edición del perfil propio. La contraseña es opcional; si se cambia, debe cumplir la política
+// y viaja cifrada. El servidor cierra las demás sesiones del usuario.
 document.getElementById("profileForm").addEventListener("submit", async event => {
   event.preventDefault();
   const password = document.getElementById("profilePassword").value;
@@ -2138,6 +2378,7 @@ document.getElementById("profileForm").addEventListener("submit", async event =>
   showToast("Perfil actualizado en MySQL.");
 });
 
+// Cierre de sesión.
 document.getElementById("logoutBtn").addEventListener("click", async () => {
   await fetch("/api/auth/logout", { method: "POST" });
   currentUser = null;
@@ -2145,6 +2386,7 @@ document.getElementById("logoutBtn").addEventListener("click", async () => {
   showToast("Sesión cerrada.");
 });
 
+/** Al cargar la página, recupera la sesión existente (cookie) o muestra la pantalla de acceso. */
 async function checkSession() {
   try {
     const response = await fetch("/api/auth/me");
@@ -2157,6 +2399,7 @@ async function checkSession() {
   }
 }
 
+// Arranque: reloj de la cabecera y comprobación de sesión.
 setInterval(updateClock, 1000);
 updateClock();
 checkSession();

@@ -5,7 +5,9 @@ import { mkdir, writeFile } from 'node:fs/promises';
 const baseURL = process.env.TEST_BASE_URL || 'http://127.0.0.1:4173';
 const DNI = process.env.A11Y_DNI || '12345678';
 const PASSWORD = process.env.A11Y_PASSWORD || 'AeroControl1!';
+// Reglas de axe-core a evaluar: WCAG 2.0, 2.1 y 2.2 en niveles A y AA.
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+// Vistas que se recorren con el usuario administrador (el que tiene acceso a todas).
 const VIEWS = ['dashboard', 'vuelos', 'programacion', 'trafico', 'recursos', 'reportes', 'perfil'];
 
 let browser;
@@ -18,6 +20,7 @@ const context = await browser.newContext({ viewport: { width: 1440, height: 900 
 const page = await context.newPage();
 const results = [];
 
+/** Ejecuta axe-core sobre la página (o solo sobre un selector) y guarda las violaciones encontradas. */
 async function audit(name, include) {
   let builder = new AxeBuilder({ page }).withTags(TAGS);
   if (include) builder = builder.include(include);

@@ -1,3 +1,6 @@
+// Servidor de la versión anterior con SQLite (npm start). Sirve para revisar vuelos, incidencias
+// y recursos sin instalar MySQL, pero NO tiene inicio de sesión, control de acceso, CSRF ni HTTPS.
+// La versión que se despliega en producción es server-mysql.mjs (npm run start:mysql / start:prod).
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { existsSync, mkdirSync } from "node:fs";
@@ -10,6 +13,7 @@ const publicDir = join(root, "public");
 const dataDir = join(root, "data");
 mkdirSync(dataDir, { recursive: true });
 
+// Base SQLite en data/aerocontrol.db, con claves foráneas activadas. Las tablas se crean si no existen.
 const db = new DatabaseSync(join(dataDir, "aerocontrol.db"));
 db.exec("PRAGMA foreign_keys = ON");
 db.exec(`
@@ -52,6 +56,7 @@ db.exec(`
   );
 `);
 
+// Datos de demostración: solo se insertan cuando la base está vacía.
 const seedCount = db.prepare("SELECT COUNT(*) AS total FROM vuelos").get().total;
 if (seedCount === 0) {
   const insertFlight = db.prepare("INSERT INTO vuelos (codigo, ruta, hora, puerta, estado, tipo) VALUES (?, ?, ?, ?, ?, ?)");
@@ -77,14 +82,17 @@ if (seedCount === 0) {
   db.prepare("INSERT INTO bitacora (accion, detalle) VALUES (?, ?)").run("INICIALIZACION", "Base de datos creada con datos de demostración");
 }
 
+// Cabeceras de la API (JSON sin caché) y tipos MIME de los archivos estáticos.
 const jsonHeaders = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" };
 const mime = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml" };
 
+/** Envía una respuesta JSON con el código de estado indicado. */
 function sendJson(res, status, body) {
   res.writeHead(status, jsonHeaders);
   res.end(JSON.stringify(body));
 }
 
+/** Lee el cuerpo JSON de la petición, con un límite de 1 MB. */
 async function readJson(req) {
   let raw = "";
   for await (const chunk of req) {
@@ -94,6 +102,10 @@ async function readJson(req) {
   return raw ? JSON.parse(raw) : {};
 }
 
+/**
+ * Valida que el vuelo tenga todos los campos y un código de 3 a 12 caracteres.
+ * Es la misma regla que aplica server-mysql.mjs.
+ */
 function validateFlight(data) {
   const required = ["codigo", "ruta", "hora", "puerta", "estado", "tipo"];
   const missing = required.filter(key => !String(data[key] ?? "").trim());
@@ -102,6 +114,10 @@ function validateFlight(data) {
   return null;
 }
 
+/**
+ * Rutas de la API REST. Todas las consultas usan sentencias preparadas (?) para evitar inyección
+ * SQL, y cada cambio queda registrado en la bitácora.
+ */
 async function api(req, res, url) {
   if (req.method === "GET" && url.pathname === "/api/vuelos") {
     return sendJson(res, 200, db.prepare("SELECT * FROM vuelos ORDER BY hora, codigo").all());
@@ -121,6 +137,7 @@ async function api(req, res, url) {
     }
   }
 
+  // Cambio de estado de un vuelo: solo se aceptan los estados del CHECK de la tabla.
   const flightMatch = url.pathname.match(/^\/api\/vuelos\/(\d+)$/);
   if (req.method === "PATCH" && flightMatch) {
     const data = await readJson(req);
@@ -140,6 +157,7 @@ async function api(req, res, url) {
     `).all());
   }
 
+  // Nueva incidencia con código correlativo INC-001, INC-002, ...
   if (req.method === "POST" && url.pathname === "/api/incidencias") {
     const data = await readJson(req);
     if (!data.tipo || !data.prioridad || !data.descripcion) return sendJson(res, 400, { error: "Tipo, prioridad y descripción son obligatorios" });
@@ -155,6 +173,7 @@ async function api(req, res, url) {
     return sendJson(res, 200, db.prepare("SELECT * FROM recursos ORDER BY tipo, codigo").all());
   }
 
+  // Indicadores del tablero calculados con consultas de conteo.
   if (req.method === "GET" && url.pathname === "/api/metricas") {
     const vuelos = db.prepare("SELECT COUNT(*) AS total FROM vuelos").get().total;
     const llegadas = db.prepare("SELECT COUNT(*) AS total FROM vuelos WHERE tipo = 'Llegada'").get().total;
@@ -172,6 +191,10 @@ async function api(req, res, url) {
   return sendJson(res, 404, { error: "Endpoint no encontrado" });
 }
 
+/**
+ * Sirve los archivos de la carpeta public. Normaliza la ruta y verifica que el archivo
+ * quede dentro de public para impedir el acceso a otros archivos (path traversal).
+ */
 async function staticFile(req, res, url) {
   const requested = url.pathname === "/" ? "/index.html" : url.pathname;
   const safePath = normalize(requested).replace(/^(\.\.[/\\])+/, "");
@@ -185,6 +208,7 @@ async function staticFile(req, res, url) {
   res.end(body);
 }
 
+// Despachador: /api/ va a la API y el resto se sirve como archivo estático.
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, "http://localhost");
@@ -196,6 +220,7 @@ const server = createServer(async (req, res) => {
   }
 });
 
+// Escucha solo en 127.0.0.1 (este equipo), en el puerto 4173 salvo que se indique otro.
 const port = Number(process.env.PORT || 4173);
 server.listen(port, "127.0.0.1", () => {
   console.log(`AeroControl Ops disponible en http://127.0.0.1:${port}`);

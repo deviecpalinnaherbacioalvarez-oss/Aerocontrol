@@ -11,6 +11,7 @@ import { createInMemoryPool } from "./helpers/memory-pool.mjs";
 
 const PASSWORD = "AeroControl1!";
 
+/** Levanta el servidor real (server-mysql.mjs) en un puerto libre, con la base simulada en memoria. */
 async function startServer(options = {}) {
   const pool = createInMemoryPool();
   const server = createServer(createRequestHandler(pool, options));
@@ -18,6 +19,7 @@ async function startServer(options = {}) {
   return { pool, server, baseUrl: `http://127.0.0.1:${server.address().port}` };
 }
 
+/** Extrae el valor de una cookie de la cabecera Set-Cookie. */
 function cookieValue(setCookie, name) {
   const list = Array.isArray(setCookie) ? setCookie : [setCookie];
   const found = list.find(item => item && item.startsWith(`${name}=`));
@@ -33,11 +35,13 @@ async function encryptLikeBrowser(baseUrl, secret, { nonceOverride } = {}) {
   return { keyId: challenge.keyId, nonce: challenge.nonce, data: Buffer.from(cipher).toString("base64") };
 }
 
+/** Envía un POST con JSON y devuelve estado, cabeceras y cuerpo. */
 async function postJson(baseUrl, path, body, headers = {}) {
   const res = await fetch(`${baseUrl}${path}`, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
   return { status: res.status, headers: res.headers, body: await res.json().catch(() => null) };
 }
 
+// Cada respuesta debe traer las cabeceras que exige OWASP ZAP; HSTS solo se envía por HTTPS.
 test("Punto 7: cabeceras de seguridad en HTML y API, CSP sin unsafe-inline y cookie CSRF", async t => {
   const { server, baseUrl } = await startServer();
   t.after(() => server.close());
@@ -65,6 +69,7 @@ test("Punto 7: cabeceras de seguridad en HTML y API, CSP sin unsafe-inline y coo
   assert.match(csrfCookie, /SameSite=Strict/);
 });
 
+// Con la CSP estricta, cualquier script, estilo o manejador en línea dejaría de funcionar.
 test("Punto 7: el HTML no contiene scripts ni estilos en línea (compatible con la CSP estricta)", () => {
   for (const file of ["public/index.html", "public/torre_control_simulador.html"]) {
     const html = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
@@ -77,6 +82,7 @@ test("Punto 7: el HTML no contiene scripts ni estilos en línea (compatible con 
   assert.equal(/\sstyle="/.test(appJs), false, "app.js no debe generar atributos style en innerHTML");
 });
 
+// Una petición del navegador sin el token CSRF, o desde otro sitio, recibe 403.
 test("Punto 7: CSRF double-submit bloquea peticiones de navegador sin token o de otro origen", async t => {
   const { server, baseUrl } = await startServer();
   t.after(() => server.close());
@@ -102,6 +108,7 @@ test("Punto 7: CSRF double-submit bloquea peticiones de navegador sin token o de
   assert.equal(ok.status, 200, "Mismo origen con token válido inicia sesión");
 });
 
+// El login acepta la contraseña cifrada y rechaza un nonce reutilizado o un sobre alterado.
 test("Punto 8: login con contraseña cifrada RSA-OAEP, anti-replay y manipulación", async t => {
   const { pool, server, baseUrl } = await startServer();
   t.after(() => server.close());
@@ -129,6 +136,7 @@ test("Punto 8: login con contraseña cifrada RSA-OAEP, anti-replay y manipulaci�
   assert.ok(pool.db.intentos_login.length > 0, "Los sobres inválidos cuentan como intentos fallidos");
 });
 
+// Reproduce el fuzzer de ZAP: 4 intentos fallidos devuelven 401 y el quinto bloquea con 429.
 test("Punto 8 + límite de intentos: con cifrado obligatorio el fuzzing termina en 401 x4 y 429", async t => {
   const { server, baseUrl } = await startServer({ requireEncryptedCredentials: true });
   t.after(() => server.close());
@@ -143,6 +151,7 @@ test("Punto 8 + límite de intentos: con cifrado obligatorio el fuzzing termina 
   assert.equal(encrypted.status, 200, "Con sobre cifrado válido el acceso funciona");
 });
 
+// Con REQUIRE_ENCRYPTED_CREDENTIALS=1 se rechaza cualquier contraseña en texto plano.
 test("Punto 8: registro y cambio de clave aceptan solo la contraseña cifrada cuando es obligatorio", async t => {
   const { pool, server, baseUrl } = await startServer({ requireEncryptedCredentials: true });
   t.after(() => server.close());
@@ -159,6 +168,7 @@ test("Punto 8: registro y cambio de clave aceptan solo la contraseña cifrada cu
   assert.equal(login.status, 200);
 });
 
+// Con un certificado autofirmado: la cookie de sesión lleva Secure y la respuesta incluye HSTS.
 test("Punto 8: sobre HTTPS la cookie de sesión lleva Secure y se envía HSTS", async t => {
   const pems = selfsigned.generate([{ name: "commonName", value: "localhost" }], {
     days: 1, keySize: 2048, algorithm: "sha256",

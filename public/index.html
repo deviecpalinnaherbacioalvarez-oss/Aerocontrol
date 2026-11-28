@@ -1,12 +1,22 @@
 <!doctype html>
 <html lang="es">
 <head>
+  <!--
+    AeroControl Ops: página única (SPA). Toda la lógica está en /js/app.js y los estilos en /css/app.css.
+    No hay scripts ni estilos en línea, para cumplir la política CSP estricta del servidor (Punto 7).
+  -->
   <meta charset="utf-8">
+  <!-- El viewport permite hacer zoom (sin user-scalable=no), requisito de accesibilidad WCAG 1.4.4. -->
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AeroControl Ops - Gestión de Operaciones Aeroportuarias</title>
   <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
+  <!--
+    === Pantalla de acceso ===
+    Se muestra mientras no hay sesión. Contiene la presentación del sistema y las pestañas de
+    inicio de sesión y registro (patrón WAI-ARIA tabs).
+  -->
   <section class="auth-screen" id="authScreen" aria-label="Acceso al sistema aeroportuario">
     <div class="auth-wrap">
       <div class="auth-hero">
@@ -27,6 +37,10 @@
           <button id="showRegister" type="button" role="tab" aria-selected="false" aria-controls="registerForm" tabindex="-1">Registrarse</button>
         </div>
 
+        <!--
+          Inicio de sesión. El campo oculto csrf_token se completa desde app.js; la contraseña se cifra
+          en el navegador antes de enviarse y el aviso de seguridad anuncia el límite de 5 intentos.
+        -->
         <form class="auth-form" id="loginForm" role="tabpanel" aria-labelledby="showLogin"><input type="hidden" name="csrf_token" value="">
           <h3>Bienvenido</h3>
           <label for="loginDni">DNI
@@ -42,6 +56,10 @@
           <button class="btn primary" type="submit" id="loginSubmitButton">Entrar al sistema</button>
         </form>
 
+        <!--
+          Registro de usuarios. Cada campo tiene su label asociado (for/id); DNI, celular y contraseña
+          enlazan su ayuda con aria-describedby y los requisitos de la contraseña se actualizan al escribir.
+        -->
         <form class="auth-form hidden" id="registerForm" role="tabpanel" aria-labelledby="showRegister"><input type="hidden" name="csrf_token" value="">
           <h3>Crear usuario operativo</h3>
           <p class="hint" id="registerGeneralHint">Todo auto-registro inicia con rol Operador; un Administrador puede asignar otros roles.</p>
@@ -89,6 +107,11 @@
   </section>
 
   <div class="app hidden" id="appShell">
+    <!--
+      === Aplicación principal ===
+      Barra lateral: logo, menú de vistas (los botones sin permiso se ocultan desde app.js),
+      datos del usuario y cierre de sesión.
+    -->
     <aside>
       <div class="brand">
         <div class="logo">
@@ -121,6 +144,10 @@
       </div>
     </aside>
 
+    <!--
+      Contenido: cabecera con búsqueda global y reloj, y debajo una sección por vista.
+      Solo una sección está visible a la vez; las demás llevan la clase hidden.
+    -->
     <main>
       <header>
         <div class="header-title">
@@ -142,6 +169,7 @@
       </header>
 
       <div class="content">
+        <!-- Vista Panel de control: KPI, vuelos activos, capacidad de terminal, clima y herramientas del rol. -->
         <section class="view" id="dashboard">
           <div class="metrics">
             <div class="card"><div class="card-head"><div class="icon kpi-image"><img src="/icon-llegadas.png" alt="Llegadas"></div><span class="trend">12%</span></div><label>Llegadas hoy</label><strong id="arrivalsKpi">142</strong></div>
@@ -180,6 +208,7 @@
             </div>
           </div>
         
+          <!-- Herramientas propias de cada perfil; app.js (renderRoleTools) pinta su contenido. -->
           <div class="panel role-tools-panel" id="roleToolsPanel">
             <div class="panel-head">
               <div>
@@ -192,6 +221,7 @@
           </div>
         </section>
 
+        <!-- Vista Vuelos en tiempo real: tabla completa, registro de vuelos y solicitudes pendientes de autorización. -->
         <section class="view hidden" id="vuelos">
           <div class="panel">
             <div class="panel-head">
@@ -214,6 +244,7 @@
           </div>
         </section>
 
+        <!-- Vista Programación: vuelos por turno, tareas activas y asignación de recursos por hora. -->
         <section class="view hidden" id="programacion">
           <div class="grid three">
             <div class="panel"><div class="panel-head"><h3>Turno mañana</h3></div><div class="panel-body stack" id="morningList"></div></div>
@@ -232,6 +263,7 @@
           </div>
         </section>
 
+        <!-- Vista Control de tráfico: radar de superficie y lista de tráfico detectado. -->
         <section class="view hidden" id="trafico">
           <div class="tower-sim-board">
             <div class="panel">
@@ -243,6 +275,10 @@
               </div>
               <div class="panel-body">
                 <div class="tower-sim-frame-wrap">
+                  <!--
+                    Radar de superficie en un iframe del mismo origen. Recibe los vuelos por postMessage y
+                    su title describe el contenido para lectores de pantalla.
+                  -->
                   <iframe class="tower-sim-frame" id="towerSimulatorFrame" src="/torre_control_simulador.html" title="Simulador de torre de control aeroportuaria"></iframe>
                 </div>
               </div>
@@ -261,10 +297,12 @@
           </div>
         </section>
 
+        <!-- Vista Recursos: pistas, puertas y equipos agrupados por tipo (los genera renderResources). -->
         <section class="view hidden" id="recursos">
           <div class="grid three" id="resourcesGrid"></div>
         </section>
 
+        <!-- Vista Reportes: indicadores y reportes guardados en MySQL. -->
         <section class="view hidden" id="reportes">
           <div class="metrics">
             <div class="card"><label>Vuelos finalizados</label><strong id="doneKpi">91</strong></div>
@@ -278,6 +316,7 @@
           </div>
         </section>
 
+        <!-- Vista Perfil: datos del usuario, edición del perfil y, para el Administrador, la gestión de usuarios. -->
         <section class="view hidden" id="perfil">
           <div class="profile-grid">
             <div class="panel">
@@ -298,6 +337,7 @@
             <div class="panel">
               <div class="panel-head"><h3>Editar perfil operativo</h3></div>
               <div class="panel-body">
+                <!-- Edición del perfil propio. La nueva contraseña es opcional y debe cumplir la política. -->
                 <form id="profileForm"><input type="hidden" name="csrf_token" value="">
                   <div class="form">
                     <label>Nombre<input id="profileName" required></label>
@@ -323,6 +363,7 @@
               </div>
             </div>
 
+            <!-- Gestión de usuarios con el interruptor Enable (solo el Administrador puede modificarla). -->
             <div class="panel user-admin-panel">
               <div class="panel-head">
                 <h3>Usuarios principales del sistema</h3>
@@ -341,6 +382,10 @@
     </main>
   </div>
 
+  <!--
+    === Modales ===
+    Registro de vuelo. app.js prellena fecha, hora, código único y puerta libre.
+  -->
   <div class="modal-backdrop" id="flightModal">
     <div class="modal flight-booking-modal">
       <div class="modal-head">
@@ -401,11 +446,14 @@
     </div>
   </div>
 
+  <!-- Ficha del vuelo (role=dialog). Se abre al pulsar una fila de la tabla de vuelos. -->
   <div class="flight-detail-backdrop" id="flightDetailModal">
     <div class="flight-detail-card" id="flightDetailCard" role="dialog" aria-modal="true" aria-label="Detalle del vuelo"></div>
   </div>
+  <!-- Notificaciones: role=status y aria-live hacen que los lectores de pantalla las anuncien. -->
   <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
+  <!-- Script de la aplicación al final del body: se ejecuta cuando todo el HTML ya está cargado. -->
   <script src="/js/app.js"></script>
 </body>
 </html>

@@ -10,6 +10,7 @@ console.log(`🌐 Servidor objetivo: ${BASE_URL}\n`);
 let authCookie = "";
 const results = [];
 
+/** Guarda el resultado de una historia de usuario con su característica ISO 25010 y su requisito IEEE 29148. */
 function recordResult(id, name, isoDim, ieeeReq, status, details, durationMs) {
   results.push({ id, name, isoDim, ieeeReq, status, details, durationMs });
   const icon = status === "PASS" ? "✅" : "❌";
@@ -17,6 +18,7 @@ function recordResult(id, name, isoDim, ieeeReq, status, details, durationMs) {
   console.log(`   └─ Detalle: ${details}`);
 }
 
+/** Petición a la API que conserva la cookie de sesión entre llamadas y mide el tiempo de respuesta. */
 async function request(path, options = {}) {
   const headers = {
     "Content-Type": "application/json",
@@ -44,6 +46,10 @@ async function request(path, options = {}) {
   return { status: res.status, body, durationMs };
 }
 
+/**
+ * Ejecuta las historias HU-01 a HU-08 contra el servidor en marcha y muestra el resumen.
+ * Requiere el servidor MySQL iniciado; crea datos de prueba (un vuelo, una incidencia y un reporte).
+ */
 async function runSuite() {
   // HU-06: Autenticación y Control de Acceso (RBAC) - Seguridad / Confidencialidad
   try {

@@ -1,7 +1,10 @@
+// Interfaz del radar de superficie: dibuja el plano en un canvas, muestra listas accesibles de
+// tráfico, secuencia y eventos, y conecta los controles con el motor (surface-engine.js).
 import { SurfaceSimulation, GEOMETRY, PHASES, RUNWAY_PHASES, DEMO_FLIGHTS } from './surface-engine.js';
 
 if (document.readyState === 'loading') await new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
 const $ = id => document.getElementById(id);
+// Dentro de AeroControl (iframe) usa los vuelos del sistema; abierto solo, usa el escenario de demostración.
 const embedded = window.parent !== window;
 let latestFlights = embedded ? [] : DEMO_FLIGHTS;
 let sim = new SurfaceSimulation(window.XState, latestFlights);
@@ -16,18 +19,26 @@ let hitTargets = [];
 const listSignatures = new Map();
 window.lucide.createIcons();
 
+// Utilidades: formato mm:ss, escape de HTML (evita XSS con los códigos de vuelo), color por tipo de
+// aeronave (llegada celeste, salida ámbar, prioridad rojo) y texto de la fase actual.
 const formatTime = value => `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(Math.floor(value % 60)).padStart(2, '0')}`;
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const color = ac => ac.priority ? '#f18181' : ac.kind === 'Llegada' ? '#55cce6' : '#f0c569';
 const selected = () => sim.aircraft.find(ac => ac.code === selectedCode);
 const phase = ac => ac.stopped ? 'Manteniendo posición' : PHASES[ac.phase];
+/** Muestra un aviso temporal (4 s) en la parte superior del radar. */
 function notice(message) {
   $('notice').textContent = message;
   $('notice').classList.add('visible');
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => $('notice').classList.remove('visible'), 4000);
 }
+/** Cambia un texto solo si es distinto, para no generar anuncios repetidos en lectores de pantalla. */
 function setText(id, text) { if ($(id).textContent !== String(text)) $(id).textContent = text; }
+/**
+ * Reemplaza el contenido de una lista solo si cambió y conserva el foco del teclado en el
+ * mismo vuelo, para que la actualización automática no saque al usuario de donde estaba.
+ */
 function changeList(id, html) {
   if (listSignatures.get(id) === html) return;
   const focused = document.activeElement?.closest('[data-flight]');
@@ -39,8 +50,10 @@ function changeList(id, html) {
   listSignatures.set(id, html);
   if (hadFocus) [...$(id).querySelectorAll('[data-flight]')].find(el => el.dataset.flight === code)?.focus({ preventScroll: true });
 }
+/** Selecciona un vuelo para ver su detalle y su ruta. */
 function selectFlight(code) { selectedCode = code; updateUI(); }
 
+/** Texto de la autorización vigente del vuelo, según su fase y el estado de la pista. */
 function clearanceText(ac) {
   if (!ac) return 'Sin autorización activa.';
   if (ac.withdrawn) return 'Retirado del sistema. Finalizando la maniobra autorizada.';
@@ -63,9 +76,17 @@ function clearanceText(ac) {
   }[ac.phase];
 }
 
+/**
+ * Fila de la lista de tráfico o de la secuencia. Es un botón con aria-pressed,
+ * así también se puede seleccionar con el teclado (alternativa textual al canvas).
+ */
 function row(ac, index) {
   return `<button class="traffic-row${ac.code === selectedCode ? ' selected' : ''}" data-flight="${esc(ac.code)}" aria-pressed="${ac.code === selectedCode}">${index === undefined ? `<span class="dot" data-dot-color="${esc(color(ac))}"></span>` : `<span class="queue-index">${String(index + 1).padStart(2, '0')}</span>`}<span class="row-content"><strong>${esc(ac.code)}</strong><small>${esc(phase(ac))}</small></span><span class="row-end">${ac.priority ? 'PRIORIDAD' : ac.kind === 'Llegada' ? 'ARR' : 'DEP'}<br>${esc(ac.gate?.id || 'En cola')}</span></button>`;
 }
+/**
+ * Actualiza todos los textos del panel: estado de la pista, del rodaje, vuelo seleccionado y
+ * listas. Dentro de AeroControl también envía los contadores a la página principal.
+ */
 function updateUI() {
   const stats = sim.stats;
   const active = sim.aircraft.filter(ac => ac.phase !== 'completed');
@@ -110,6 +131,7 @@ function updateUI() {
   if (embedded) window.parent.postMessage({ type: 'AEROCONTROL_SURFACE_STATUS', stats, source: sim.source }, location.origin);
 }
 
+// Controles de torre: cerrar pista, mantener posición, prioridad y búsqueda.
 $('runwayClosed').addEventListener('change', event => { sim.setClosed(event.target.checked); updateUI(); notice(event.target.checked ? 'Nuevas autorizaciones bloqueadas. La maniobra ya autorizada terminará.' : 'Pista abierta. Se reanuda la secuencia.'); });
 $('holdFlight').addEventListener('click', () => { sim.hold(selectedCode); updateUI(); });
 $('priorityFlight').addEventListener('click', () => { sim.prioritize(selectedCode); updateUI(); });
@@ -118,6 +140,7 @@ document.querySelectorAll('.scroll-list').forEach(list => list.addEventListener(
   const button = event.target.closest('[data-flight]');
   if (button) selectFlight(button.dataset.flight);
 }));
+/** Activa una pestaña (Tráfico, Secuencia o Eventos) siguiendo el patrón WAI-ARIA tabs. */
 function activateTab(name) {
   activeTab = name;
   document.querySelectorAll('[data-tab]').forEach(button => {
@@ -128,6 +151,7 @@ function activateTab(name) {
   });
   updateUI();
 }
+// Navegación de pestañas con teclado: flechas izquierda/derecha, Inicio y Fin (WCAG 2.1.1).
 document.querySelectorAll('[data-tab]').forEach((button, index) => {
   button.addEventListener('click', () => activateTab(button.dataset.tab));
   button.addEventListener('keydown', event => {
@@ -139,6 +163,7 @@ document.querySelectorAll('[data-tab]').forEach((button, index) => {
     buttons[next].focus();
   });
 });
+// Recibe los vuelos activos de AeroControl. Solo acepta mensajes de la ventana padre y del mismo origen.
 window.addEventListener('message', event => {
   if (!embedded || event.source !== window.parent || event.origin !== location.origin) return;
   if (event.data?.type === 'AEROCONTROL_FLIGHTS' && Array.isArray(event.data.flights)) {
@@ -148,6 +173,7 @@ window.addEventListener('message', event => {
   }
 });
 
+/** Ajusta el canvas al tamaño del contenedor y a la densidad de píxeles de la pantalla. */
 function resize() {
   const rect = $('mapViewport').getBoundingClientRect();
   if (rect.width < 2 || rect.height < 2) return;
@@ -164,6 +190,7 @@ const mapObserver = new ResizeObserver(() => {
 });
 mapObserver.observe($('mapViewport'));
 let heightFrame = 0;
+// Informa a la página principal el alto del radar para que el iframe no muestre barras de desplazamiento.
 const appObserver = new ResizeObserver(() => {
   cancelAnimationFrame(heightFrame);
   heightFrame = requestAnimationFrame(() => {
@@ -172,10 +199,12 @@ const appObserver = new ResizeObserver(() => {
   });
 });
 appObserver.observe(document.querySelector('.surface-app'));
+/** Limita el desplazamiento del mapa para que no se salga de la vista. */
 function clampPan() {
   pan.x = Math.max(-width * (zoom - 1) / 2, Math.min(width * (zoom - 1) / 2, pan.x));
   pan.y = Math.max(-height * (zoom - 1) / 2, Math.min(height * (zoom - 1) / 2, pan.y));
 }
+/** Fija el zoom entre 1x y 3x y habilita o deshabilita los botones de zoom. */
 function setZoom(value) {
   zoom = Math.max(1, Math.min(3, value)); clampPan();
   $('zoomOut').disabled = zoom === 1; $('zoomIn').disabled = zoom === 3;
@@ -184,6 +213,7 @@ $('zoomIn').addEventListener('click', () => setZoom(zoom + 0.4));
 $('zoomOut').addEventListener('click', () => setZoom(zoom - 0.4));
 $('fitMap').addEventListener('click', () => { pan = { x: 0, y: 0 }; setZoom(1); });
 canvas.addEventListener('wheel', event => { event.preventDefault(); setZoom(zoom + (event.deltaY < 0 ? 0.15 : -0.15)); }, { passive: false });
+// Arrastrar con el puntero desplaza el mapa; un clic sin arrastre selecciona el avión que esté debajo.
 let drag = null;
 canvas.addEventListener('pointerdown', event => { drag = { x: event.clientX, y: event.clientY, px: pan.x, py: pan.y, moved: false }; canvas.setPointerCapture(event.pointerId); });
 canvas.addEventListener('pointermove', event => {
@@ -203,16 +233,23 @@ canvas.addEventListener('pointerup', event => {
 });
 canvas.addEventListener('pointercancel', () => { drag = null; });
 
+/** Dibuja una línea (opcionalmente punteada) que une los puntos. */
 function line(points, stroke, lineWidth, dash = []) {
   ctx.beginPath(); points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
   ctx.strokeStyle = stroke; ctx.lineWidth = lineWidth; ctx.setLineDash(dash); ctx.stroke(); ctx.setLineDash([]);
 }
+/** Dibuja un texto en el canvas. */
 function label(text, x, y, size = 13, fill = '#94b19f', align = 'left') {
   ctx.font = `500 ${size}px "Segoe UI", Arial`; ctx.fillStyle = fill; ctx.textAlign = align; ctx.fillText(text, x, y);
 }
+/** Dibuja una calle de rodaje con borde, superficie y línea central. */
 function pavement(points, size = 36) {
   line(points, '#51635b', size + 3); line(points, '#35443e', size); line(points, '#a79758', 1.5);
 }
+/**
+ * Dibuja el plano esquemático: pista 16/34, calles A y B, punto de espera A1 con su barra de
+ * parada (verde solo cuando se autoriza alinear), posiciones P1 a P5 y la secuencia de llegada.
+ */
 function drawAirport() {
   ctx.fillStyle = '#1c3026'; ctx.fillRect(230, 195, 1070, 110);
   ctx.strokeStyle = '#345142'; ctx.lineWidth = 1;
@@ -266,11 +303,13 @@ function drawAirport() {
   label(arrivals.slice(0, 4).map(ac => ac.code).join('   /   ') || 'Sin aproximaciones pendientes', 270, 125, 13, '#7da38f');
 }
 
+/** Convierte una coordenada del plano a píxeles de pantalla según el zoom y el desplazamiento. */
 function transformPoint(p) {
   const scale = base * zoom;
   return { x: (width - GEOMETRY.width * scale) / 2 + pan.x + p.x * scale,
     y: (height - GEOMETRY.height * scale) / 2 + pan.y + p.y * scale };
 }
+/** Dibuja un avión con su rumbo y registra su área para poder seleccionarlo con un clic. */
 function drawAircraft(ac) {
   const p = transformPoint(ac.pos);
   const size = Math.max(6, Math.min(11, base * zoom * 17));
@@ -290,6 +329,10 @@ function drawAircraft(ac) {
   return p;
 }
 const overlaps = (a, b) => a.x < b.x + b.w + 4 && a.x + a.w + 4 > b.x && a.y < b.y + b.h + 4 && a.y + a.h + 4 > b.y;
+/**
+ * Coloca la etiqueta de cada avión en la primera posición libre que no se superponga con
+ * otras. El avión seleccionado siempre muestra su etiqueta.
+ */
 function drawLabels(targets) {
   const occupied = targets.map(({ p }) => ({ x: p.x - 18, y: p.y - 18, w: 36, h: 36 }));
   occupied.push({ x: 0, y: 0, w: 230, h: 60 }, { x: width - 50, y: 0, w: 50, h: 130 });
@@ -313,6 +356,10 @@ function drawLabels(targets) {
     label(hint, box.x + 7, box.y + 26, 9, color(ac));
   }
 }
+/**
+ * Dibuja un cuadro completo: fondo, plano, ruta del vuelo seleccionado, aviones y etiquetas.
+ * Además deja datos en atributos del canvas para que las pruebas de navegador los verifiquen.
+ */
 function draw() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, width, height);
   ctx.fillStyle = '#172923'; ctx.fillRect(0, 0, width, height);
@@ -335,6 +382,10 @@ function draw() {
 }
 
 let previous = performance.now(), uiElapsed = 0, simulationWallTime = performance.now();
+/**
+ * Avanza la simulación según el tiempo real transcurrido, incluso si la pestaña estuvo oculta
+ * (hasta una hora). Se ejecuta cada 250 ms.
+ */
 function advanceSimulation(now = performance.now()) {
   const elapsed = Math.max(0, Math.min((now - simulationWallTime) / 1000, 3600));
   simulationWallTime = now;
@@ -348,6 +399,7 @@ function advanceSimulation(now = performance.now()) {
 }
 setInterval(() => advanceSimulation(), 250);
 document.addEventListener('visibilitychange', () => advanceSimulation());
+/** Bucle de animación: dibuja en cada cuadro y actualiza los textos cada 0.3 s. */
 function frame(now) {
   const elapsed = Math.min((now - previous) / 1000, 0.15);
   previous = now;
@@ -355,6 +407,7 @@ function frame(now) {
   if (uiElapsed >= 0.3) { updateUI(); uiElapsed = 0; }
   requestAnimationFrame(frame);
 }
+// Arranque: prepara el canvas, avisa a AeroControl que el radar está listo e inicia la animación.
 resize(); setZoom(1); updateUI();
 if (embedded) window.parent.postMessage({ type: 'AEROCONTROL_SURFACE_READY' }, location.origin);
 requestAnimationFrame(frame);
