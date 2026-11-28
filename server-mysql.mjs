@@ -995,7 +995,8 @@ export function createRequestHandler(pool, {
         return sendJson(res, 200, rows);
       }
 
-      // Registro de un vuelo o autorización de una llegada. El código y la puerta se guardan en mayúsculas.
+      // Registro de un vuelo nuevo o autorización de una solicitud de llegada o salida.
+      // El código y la puerta se guardan en mayúsculas.
       if (req.method === "POST" && url.pathname === "/api/vuelos") {
         const session = await requirePermission(
           req,
