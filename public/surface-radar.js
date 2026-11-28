@@ -34,6 +34,8 @@ function changeList(id, html) {
   const code = focused?.dataset.flight;
   const hadFocus = focused && $(id).contains(focused);
   $(id).innerHTML = html;
+  // CSP sin 'unsafe-inline': los colores dinámicos se aplican vía CSSOM.
+  $(id).querySelectorAll('[data-dot-color]').forEach(el => { el.style.background = el.dataset.dotColor; });
   listSignatures.set(id, html);
   if (hadFocus) [...$(id).querySelectorAll('[data-flight]')].find(el => el.dataset.flight === code)?.focus({ preventScroll: true });
 }
@@ -62,7 +64,7 @@ function clearanceText(ac) {
 }
 
 function row(ac, index) {
-  return `<button class="traffic-row${ac.code === selectedCode ? ' selected' : ''}" data-flight="${esc(ac.code)}" aria-pressed="${ac.code === selectedCode}">${index === undefined ? `<span class="dot" style="background:${color(ac)}"></span>` : `<span class="queue-index">${String(index + 1).padStart(2, '0')}</span>`}<span class="row-content"><strong>${esc(ac.code)}</strong><small>${esc(phase(ac))}</small></span><span class="row-end">${ac.priority ? 'PRIORIDAD' : ac.kind === 'Llegada' ? 'ARR' : 'DEP'}<br>${esc(ac.gate?.id || 'En cola')}</span></button>`;
+  return `<button class="traffic-row${ac.code === selectedCode ? ' selected' : ''}" data-flight="${esc(ac.code)}" aria-pressed="${ac.code === selectedCode}">${index === undefined ? `<span class="dot" data-dot-color="${esc(color(ac))}"></span>` : `<span class="queue-index">${String(index + 1).padStart(2, '0')}</span>`}<span class="row-content"><strong>${esc(ac.code)}</strong><small>${esc(phase(ac))}</small></span><span class="row-end">${ac.priority ? 'PRIORIDAD' : ac.kind === 'Llegada' ? 'ARR' : 'DEP'}<br>${esc(ac.gate?.id || 'En cola')}</span></button>`;
 }
 function updateUI() {
   const stats = sim.stats;

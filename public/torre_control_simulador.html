@@ -7,16 +7,7 @@
   <link rel="stylesheet" href="/surface-radar.css">
   <script src="/vendor/xstate.umd.min.js" defer></script>
   <script src="/vendor/lucide.min.js" defer></script>
-  <script type="module">
-    import('/surface-radar.js').catch(error => {
-      console.error('No se pudo cargar el radar:', error);
-      const notice = document.getElementById('notice');
-      if (notice) {
-        notice.textContent = 'No se pudo cargar el radar. Recarga la página.';
-        notice.classList.add('visible');
-      }
-    });
-  </script>
+  <script type="module" src="/torre-boot.js"></script>
 </head>
 <body>
   <div class="surface-app">

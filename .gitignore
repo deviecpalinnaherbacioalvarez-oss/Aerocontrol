@@ -5,6 +5,10 @@ package-lock.json
 
 # Variables de entorno con contraseñas locales
 .env
+.env.production
+
+# Certificados TLS y claves privadas (se generan con npm run cert)
+certs/
 
 # Archivos temporales de Office y sistema
 ~$*.docx

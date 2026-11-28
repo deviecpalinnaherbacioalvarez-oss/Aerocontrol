@@ -1,0 +1,25 @@
+[Unit]
+Description=AeroControl Ops (Node.js + MySQL, HTTPS)
+After=network-online.target mysql.service
+Wants=network-online.target
+Requires=mysql.service
+
+[Service]
+Type=simple
+User=aerocontrol
+Group=aerocontrol
+WorkingDirectory=/opt/aerocontrol
+ExecStart=/usr/bin/node --env-file=/opt/aerocontrol/.env server-mysql.mjs
+Restart=on-failure
+RestartSec=5
+# Permite escuchar en 80/443 sin ejecutar como root
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/aerocontrol
+
+[Install]
+WantedBy=multi-user.target

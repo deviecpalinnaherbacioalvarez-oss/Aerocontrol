@@ -1,4 +1,6 @@
-﻿import { createServer } from "node:http";
+import { createServer } from "node:http";
+import { createServer as createHttpsServer } from "node:https";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { existsSync, mkdirSync } from "node:fs";
 import { extname, join, resolve, sep } from "node:path";
@@ -26,6 +28,15 @@ import {
   validateUser,
   verifyPassword
 } from "./lib/access-control.mjs";
+import {
+  CSRF_COOKIE,
+  applySecurityHeaders,
+  buildCsrfCookie,
+  createCredentialVault,
+  generateCsrfToken,
+  isSecureRequest,
+  validateCsrf
+} from "./lib/transport-security.mjs";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const defaultPublicDir = join(root, "public");
@@ -42,8 +53,23 @@ const mime = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
-  ".svg": "image/svg+xml"
+  ".svg": "image/svg+xml",
+  ".json": "application/json; charset=utf-8",
+  ".ico": "image/x-icon",
+  ".webp": "image/webp",
+  ".woff2": "font/woff2"
 };
+
+/** Appends a Set-Cookie value without overwriting cookies set earlier in the same response. */
+function appendCookie(res, cookie) {
+  const current = res.getHeader("Set-Cookie");
+  const list = current === undefined ? [] : Array.isArray(current) ? current : [String(current)];
+  res.setHeader("Set-Cookie", [...list, cookie]);
+}
+
+function setSessionCookie(res, token, maxAgeSeconds) {
+  appendCookie(res, buildSessionCookie(token, maxAgeSeconds, { secure: Boolean(res.aeroSecure) }));
+}
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -361,10 +387,35 @@ export async function ensureDatabase(pool) {
 }
 
 /** Creates the HTTP request handler backed by a MySQL-compatible connection pool. */
-export function createRequestHandler(pool, { publicDir = defaultPublicDir } = {}) {
+export function createRequestHandler(pool, {
+  publicDir = defaultPublicDir,
+  credentialVault = createCredentialVault(),
+  requireEncryptedCredentials = process.env.REQUIRE_ENCRYPTED_CREDENTIALS === "1"
+} = {}) {
   const resolvedPublicDir = resolve(publicDir);
 
-  async function serveStatic(res, pathname) {
+  /**
+   * Punto 8: resolves a password sent by the browser inside an RSA-OAEP envelope (`<field>Enc`).
+   * Returns { ok, value }. Plain text is only accepted when encryption is not enforced (tests/scripts).
+   */
+  function resolveSecret(data, field) {
+    const envelope = data[`${field}Enc`];
+    if (envelope !== undefined && envelope !== null) {
+      const value = credentialVault.openEnvelope(envelope);
+      return value === null ? { ok: false, value: "" } : { ok: true, value };
+    }
+    const plain = String(data[field] || "");
+    if (!plain) return { ok: true, value: "" };
+    if (requireEncryptedCredentials) return { ok: false, value: "" };
+    return { ok: true, value: plain };
+  }
+
+  async function serveStatic(req, res, pathname) {
+    if (pathname === "/" || pathname.endsWith(".html")) {
+      // HTML must never be cached and always hands the page its CSRF double-submit token.
+      res.setHeader("Cache-Control", "no-store");
+      if (!parseCookies(req)[CSRF_COOKIE]) appendCookie(res, buildCsrfCookie(generateCsrfToken(), { secure: Boolean(res.aeroSecure) }));
+    }
     const safePath = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
     const filePath = resolve(resolvedPublicDir, safePath);
 
@@ -420,7 +471,7 @@ export function createRequestHandler(pool, { publicDir = defaultPublicDir } = {}
       "INSERT INTO sesiones (token_hash, usuario_id, expira_en) VALUES (?, ?, ?)",
       [tokenHash, user.id, expiresAt]
     );
-    res.setHeader("Set-Cookie", buildSessionCookie(token));
+    setSessionCookie(res, token);
     return token;
   }
 
@@ -433,7 +484,7 @@ export function createRequestHandler(pool, { publicDir = defaultPublicDir } = {}
       activeUser = existing?.user || null;
       await pool.query("DELETE FROM sesiones WHERE token_hash = ?", [tokenHash]);
     }
-    res.setHeader("Set-Cookie", buildSessionCookie("", 0));
+    setSessionCookie(res, "", 0);
     return activeUser;
   }
 
@@ -515,7 +566,7 @@ export function createRequestHandler(pool, { publicDir = defaultPublicDir } = {}
     const session = await resolveSession(req);
     if (!session) {
       if (parseCookies(req).aerocontrol_session) {
-        res.setHeader("Set-Cookie", buildSessionCookie("", 0));
+        setSessionCookie(res, "", 0);
       }
       sendJson(res, 401, { error: "No autorizado" });
       return null;
@@ -537,21 +588,36 @@ export function createRequestHandler(pool, { publicDir = defaultPublicDir } = {}
   return async function requestHandler(req, res) {
     try {
       const url = new URL(req.url, `http://${req.headers.host || "127.0.0.1"}`);
+      res.aeroSecure = isSecureRequest(req);
+      applySecurityHeaders(res, { secure: res.aeroSecure });
 
       if (req.method === "GET" && !url.pathname.startsWith("/api/")) {
-        return serveStatic(res, url.pathname);
+        return serveStatic(req, res, url.pathname);
+      }
+
+      if (url.pathname.startsWith("/api/")) {
+        const csrf = validateCsrf(req, parseCookies(req));
+        if (!csrf.ok) return sendJson(res, 403, { error: csrf.reason });
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/auth/crypto-challenge") {
+        // Punto 8: public key + one-time nonce used by the browser to encrypt credentials before sending them.
+        return sendJson(res, 200, credentialVault.issueChallenge());
       }
 
       if (req.method === "GET" && url.pathname === "/api/auth/me") {
         const session = await resolveSession(req);
         if (!session && parseCookies(req).aerocontrol_session) {
-          res.setHeader("Set-Cookie", buildSessionCookie("", 0));
+          setSessionCookie(res, "", 0);
         }
         return sendJson(res, 200, { user: session?.user || null });
       }
 
       if (req.method === "POST" && url.pathname === "/api/auth/register") {
         const data = await readJson(req);
+        const secret = resolveSecret(data, "password");
+        if (!secret.ok) return sendJson(res, 400, { error: "No se pudo validar la contraseña cifrada. Recarga la página e inténtalo de nuevo." });
+        data.password = secret.value;
         const error = validateUser(data);
         if (error) return sendJson(res, 400, { error });
 
@@ -590,10 +656,14 @@ export function createRequestHandler(pool, { publicDir = defaultPublicDir } = {}
       if (req.method === "POST" && url.pathname === "/api/auth/login") {
         const data = await readJson(req);
         const dni = String(data.dni || "").trim();
-        const password = String(data.password || "");
-        if (!/^\d{8}$/.test(dni) || !password) {
+        const hasCredential = Boolean(data.passwordEnc) || Boolean(String(data.password || ""));
+        if (!/^\d{8}$/.test(dni) || !hasCredential) {
           return sendJson(res, 400, { error: "Ingresa un DNI válido y tu contraseña." });
         }
+        // An envelope that is invalid, expired or replayed (or plain text when encryption is enforced)
+        // counts as a failed attempt, so automated fuzzing still ends in the 429 lockout.
+        const secret = resolveSecret(data, "password");
+        const password = secret.ok ? secret.value : "";
 
         const now = Date.now();
         const attemptKeys = loginKeysFor(req, dni);
@@ -608,7 +678,7 @@ export function createRequestHandler(pool, { publicDir = defaultPublicDir } = {}
         }
 
         const [[user]] = await pool.query("SELECT * FROM usuarios WHERE dni = ?", [dni]);
-        if (!user || !verifyPassword(password, user.password_hash)) {
+        if (!user || !password || !verifyPassword(password, user.password_hash)) {
           const failed = await recordLoginFailure(attemptKeys, now);
           const attemptsRemaining = Math.max(0, LOGIN_MAX_ATTEMPTS - failed.count);
           if (failed.blockedUntil > now) {
@@ -670,7 +740,9 @@ export function createRequestHandler(pool, { publicDir = defaultPublicDir } = {}
         const celular = String(data.celular || "").trim();
         const correo = String(data.correo || "").trim();
         const area = String(data.area || "").trim();
-        const newPassword = String(data.password || "");
+        const newSecret = resolveSecret(data, "password");
+        if (!newSecret.ok) return sendJson(res, 400, { error: "No se pudo validar la contraseña cifrada. Recarga la página e inténtalo de nuevo." });
+        const newPassword = newSecret.value;
 
         if (!nombre || !apellido || !celular || !correo || !area) {
           return sendJson(res, 400, { error: "Completa todos los campos." });
@@ -1214,11 +1286,43 @@ if (isMainModule) {
   // Allow previewing an existing database without reapplying demonstration seeds.
   if (process.env.SKIP_DATABASE_INIT !== "1") await ensureDatabase(pool);
 
-  const server = createServer(createRequestHandler(pool, { publicDir: defaultPublicDir }));
+  const handler = createRequestHandler(pool, { publicDir: defaultPublicDir });
+  const host = process.env.HOST || "127.0.0.1";
   const port = Number(process.env.PORT || 4173);
 
-  server.listen(port, "127.0.0.1", () => {
-    console.log(`AeroControl Ops con MySQL disponible en http://127.0.0.1:${port}`);
+  // Punto 8: HTTPS when a certificate is available (npm run cert genera certs/server.key y certs/server.crt).
+  const keyFile = process.env.TLS_KEY_FILE || join(root, "certs", "server.key");
+  const certFile = process.env.TLS_CERT_FILE || join(root, "certs", "server.crt");
+  const useTls = process.env.HTTPS !== "0" && existsSync(keyFile) && existsSync(certFile);
+  const server = useTls
+    ? createHttpsServer({ key: readFileSync(keyFile), cert: readFileSync(certFile), minVersion: "TLSv1.2" }, handler)
+    : createServer(handler);
+
+  // SlowHTTPTest mitigation: drop connections that send headers or bodies too slowly.
+  server.headersTimeout = Number(process.env.HEADERS_TIMEOUT_MS || 10_000);
+  server.requestTimeout = Number(process.env.REQUEST_TIMEOUT_MS || 15_000);
+  server.keepAliveTimeout = 5_000;
+  server.maxHeadersCount = 100;
+
+  const scheme = useTls ? "https" : "http";
+  server.listen(port, host, () => {
+    console.log(`AeroControl Ops con MySQL disponible en ${scheme}://${host}:${port}`);
     console.log(`Base de datos MySQL: ${dbConfig.database} en ${dbConfig.host}:${dbConfig.port}`);
+    if (!useTls) console.warn("Aviso: sin certificado TLS. Ejecuta `npm run cert` para habilitar HTTPS.");
   });
+
+  // Optional plain-HTTP listener that only redirects to HTTPS (e.g. HTTP_REDIRECT_PORT=80 on the server).
+  const redirectPort = Number(process.env.HTTP_REDIRECT_PORT || 0);
+  if (useTls && redirectPort) {
+    const publicPort = Number(process.env.PUBLIC_HTTPS_PORT || port);
+    const redirect = createServer((req, res) => {
+      const hostname = String(req.headers.host || host).replace(/:\d+$/, "");
+      const target = `https://${hostname}${publicPort === 443 ? "" : `:${publicPort}`}${req.url || "/"}`;
+      res.writeHead(301, { Location: target, "Cache-Control": "no-store" });
+      res.end();
+    });
+    redirect.headersTimeout = 10_000;
+    redirect.requestTimeout = 15_000;
+    redirect.listen(redirectPort, host, () => console.log(`Redirección HTTP -> HTTPS activa en el puerto ${redirectPort}`));
+  }
 }
